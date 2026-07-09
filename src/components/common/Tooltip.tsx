@@ -66,7 +66,9 @@ export function Tooltip({ text, children }: TooltipProps) {
       }
     },
     onMouseEnter: (e: React.MouseEvent) => {
-      setIsVisible(true);
+      if (typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        setIsVisible(true);
+      }
       if (child.props.onMouseEnter) child.props.onMouseEnter(e);
     },
     onMouseLeave: (e: React.MouseEvent) => {
@@ -74,7 +76,9 @@ export function Tooltip({ text, children }: TooltipProps) {
       if (child.props.onMouseLeave) child.props.onMouseLeave(e);
     },
     onFocus: (e: React.FocusEvent) => {
-      setIsVisible(true);
+      if (typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        setIsVisible(true);
+      }
       if (child.props.onFocus) child.props.onFocus(e);
     },
     onBlur: (e: React.FocusEvent) => {
