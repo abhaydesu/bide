@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/common/Tooltip';
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, ChevronDown, Menu, X, Sun, Moon } from 'lucide-react';
@@ -236,13 +237,14 @@ export function Library() {
           </div>
 
           {/* Theme Toggle Pill */}
-          <button 
+          <Tooltip text="Toggle theme">
+<button 
             onClick={toggleTheme}
             className="p-2.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-ink-text shadow-lg hover:bg-ink-surface transition-colors"
-            title="Toggle theme"
           >
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+</Tooltip>
 
           {/* Add Book Pill */}
           <button

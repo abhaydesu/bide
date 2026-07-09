@@ -1,3 +1,4 @@
+import { Tooltip } from '../common/Tooltip';
 import { ArrowLeft } from 'lucide-react';
 import { getShell } from '../../lib/theme';
 import type { ReaderTheme, CustomColors } from '../../lib/theme';
@@ -33,14 +34,15 @@ export function ReaderToolbar({
     >
       {/* Left: back + title */}
       <div className="flex items-center gap-2 min-w-0">
-        <button
+        <Tooltip text="Back to library">
+<button
           onClick={onClose}
           style={{ color: shell.text }}
           className="reader-ctrl-btn btn-press p-2 shrink-0"
-          title="Back to library"
         >
           <ArrowLeft size={18} />
         </button>
+</Tooltip>
         <span
           style={{ color: shell.muted }}
           className="text-[11px] truncate hidden sm:block max-w-[220px] select-none"

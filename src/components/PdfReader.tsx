@@ -1,3 +1,4 @@
+import { Tooltip } from './common/Tooltip';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { pdfjs, Document, Page } from 'react-pdf';
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, BookOpen, FileText } from 'lucide-react';
@@ -157,6 +158,16 @@ export function PdfReader({
         e.preventDefault();
         setScale(s => parseFloat(Math.max(s - 0.1, 0.5).toFixed(2)));
       }
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch((err) => {
+            console.error(`Error attempting to enable fullscreen: ${err.message}`);
+          });
+        } else {
+          document.exitFullscreen();
+        }
+      }
     };
 
     const blockKeyup = (e: KeyboardEvent) => {
@@ -227,24 +238,26 @@ export function PdfReader({
         onClose={onClose}
       >
         {/* View Toggle */}
-        <button
-          onClick={() => setIsTwoPage(!isTwoPage)}
-          className="hidden md:block reader-ctrl-btn btn-press p-2 mr-3"
-          style={{ color: shell.text }}
-          title={isTwoPage ? "Switch to single page view" : "Switch to two page view"}
-        >
-          {isTwoPage ? <FileText size={15} /> : <BookOpen size={15} />}
-        </button>
+        <Tooltip text={isTwoPage ? "Switch to single page view" : "Switch to two page view"}>
+          <button
+            onClick={() => setIsTwoPage(!isTwoPage)}
+            style={{ color: isTwoPage ? shell.accent : shell.text }}
+            className="hidden md:block reader-ctrl-btn btn-press p-2 mr-3"
+          >
+            {isTwoPage ? <FileText size={15} /> : <BookOpen size={15} />}
+          </button>
+        </Tooltip>
 
         {/* Zoom */}
-        <button
-          onClick={() => setScale(s => parseFloat(Math.max(s - 0.1, 0.5).toFixed(2)))}
-          style={{ color: shell.text }}
-          className="reader-ctrl-btn btn-press p-2"
-          title="Zoom out (Ctrl −)"
-        >
-          <ZoomOut size={15} />
-        </button>
+        <Tooltip text="Zoom out (Ctrl −)">
+          <button
+            onClick={() => setScale(s => parseFloat(Math.max(s - 0.1, 0.5).toFixed(2)))}
+            style={{ color: shell.text }}
+            className="reader-ctrl-btn btn-press p-2"
+          >
+            <ZoomOut size={15} />
+          </button>
+        </Tooltip>
         
         <div className="flex items-center gap-2 px-2">
           <input 
@@ -265,14 +278,15 @@ export function PdfReader({
           </span>
         </div>
 
-        <button
-          onClick={() => setScale(s => parseFloat(Math.min(s + 0.1, 1.5).toFixed(2)))}
-          style={{ color: shell.text }}
-          className="reader-ctrl-btn btn-press p-2"
-          title="Zoom in (Ctrl +)"
-        >
-          <ZoomIn size={15} />
-        </button>
+        <Tooltip text="Zoom in (Ctrl +)">
+          <button
+            onClick={() => setScale(s => parseFloat(Math.min(s + 0.1, 1.5).toFixed(2)))}
+            style={{ color: shell.text }}
+            className="reader-ctrl-btn btn-press p-2"
+          >
+            <ZoomIn size={15} />
+          </button>
+        </Tooltip>
       </ReaderToolbar>
 
       {/* ── PDF Content ───────────────────────────────────────── */}
@@ -334,50 +348,53 @@ export function PdfReader({
           style={{ borderColor: shell.border, backgroundColor: `${shell.surface}f0` }}
           className="absolute bottom-0 left-0 right-0 border-t backdrop-blur-md px-4 py-2.5 flex items-center justify-center gap-3"
         >
-          <button
-            ref={leftArrowRef}
-            onClick={() => navigate(isTwoPage ? -2 : -1)}
-            disabled={pageNumber <= 1}
-            style={{ color: shell.text }}
-            className="reader-ctrl-btn btn-press p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Previous page (←)"
-          >
-            <ChevronLeft size={18} />
-          </button>
+          <Tooltip text="Previous page (←)">
+            <button
+              ref={leftArrowRef}
+              onClick={() => navigate(isTwoPage ? -2 : -1)}
+              disabled={pageNumber <= 1}
+              style={{ color: shell.text }}
+              className="reader-ctrl-btn btn-press p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={18} />
+            </button>
+          </Tooltip>
 
           {/* Page indicator with jump-to input */}
           <div className="flex items-center gap-1.5">
             <span style={{ color: shell.muted }} className="text-[11px] select-none">Page</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={pageInput !== '' ? pageInput : pageNumber}
-              onFocus={() => setPageInput(String(pageNumber))}
-              onChange={e => setPageInput(e.target.value)}
-              onKeyDown={handlePageInputKeyDown}
-              onBlur={handlePageInputBlur}
-              style={{
-                backgroundColor: shell.surface,
-                borderColor:     shell.border,
-                color:           shell.text,
-                outline:         'none',
-              }}
-              className="w-10 text-center text-[11px] font-mono tabular-nums rounded-md border py-0.5 focus:border-current"
-              title="Type a page number and press Enter"
-            />
+            <Tooltip text="Type a page number and press Enter">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={pageInput !== '' ? pageInput : pageNumber}
+                onFocus={() => setPageInput(String(pageNumber))}
+                onChange={e => setPageInput(e.target.value)}
+                onKeyDown={handlePageInputKeyDown}
+                onBlur={handlePageInputBlur}
+                style={{
+                  backgroundColor: shell.surface,
+                  borderColor:     shell.border,
+                  color:           shell.text,
+                  outline:         'none',
+                }}
+                className="w-10 text-center text-[11px] font-mono tabular-nums rounded-md border py-0.5 focus:border-current cursor-pointer"
+              />
+            </Tooltip>
             <span style={{ color: shell.muted }} className="text-[11px] select-none">of {numPages}</span>
           </div>
 
-          <button
-            ref={rightArrowRef}
-            onClick={() => navigate(isTwoPage ? 2 : 1)}
-            disabled={isTwoPage ? pageNumber + 1 >= (numPages || 1) : pageNumber >= (numPages || 1)}
-            style={{ color: shell.text }}
-            className="reader-ctrl-btn btn-press p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Next page (→)"
-          >
-            <ChevronRight size={18} />
-          </button>
+          <Tooltip text="Next page (→)">
+            <button
+              ref={rightArrowRef}
+              onClick={() => navigate(isTwoPage ? 2 : 1)}
+              disabled={isTwoPage ? pageNumber + 1 >= (numPages || 1) : pageNumber >= (numPages || 1)}
+              style={{ color: shell.text }}
+              className="reader-ctrl-btn btn-press p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
     </div>

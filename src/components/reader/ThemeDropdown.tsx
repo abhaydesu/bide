@@ -1,3 +1,4 @@
+import { Tooltip } from '../common/Tooltip';
 import { useState, useRef, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { THEME_META, getShell } from '../../lib/theme';
@@ -47,11 +48,11 @@ export function ThemeDropdown({
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <button
+      <Tooltip text="Change theme">
+<button
         onClick={handleToggle}
         style={{ color: shell.text, borderColor: isOpen ? shell.accent : shell.border }}
         className="reader-ctrl-btn flex items-center gap-1 px-2 py-1.5 border rounded-lg text-[11px] font-medium"
-        title="Change theme"
       >
         <span
           className="w-3 h-3 rounded-full shrink-0"
@@ -67,6 +68,7 @@ export function ThemeDropdown({
           }}
         />
       </button>
+</Tooltip>
       {isOpen && (
         <div
           style={{ backgroundColor: shell.surface, borderColor: shell.border }}

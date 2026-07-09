@@ -1,3 +1,4 @@
+import { Tooltip } from '../common/Tooltip';
 import { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Trash2, Check, X } from 'lucide-react';
 
@@ -140,24 +141,26 @@ export function HighlightMenu({
         </div>
 
         {/* Note Trigger Button */}
-        <button
-          onClick={() => setShowNoteInput(prev => !prev)}
-          style={{
-            backgroundColor: shell.surface,
-            borderColor: shell.border,
-            color: showNoteInput ? shell.accent : shell.muted,
-          }}
-          className={`w-9 h-9 rounded-full border shadow-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-90 shrink-0 ${
-            showNoteInput ? 'bg-black/5 dark:bg-white/5' : ''
-          }`}
-          title="Add Note"
-        >
-          <MessageSquare size={14} />
-        </button>
+        <Tooltip text="Add Note">
+          <button
+            onClick={() => setShowNoteInput(prev => !prev)}
+            style={{
+              backgroundColor: shell.surface,
+              borderColor: shell.border,
+              color: showNoteInput ? shell.accent : shell.muted,
+            }}
+            className={`w-9 h-9 rounded-full border shadow-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-90 shrink-0 ${
+              showNoteInput ? 'bg-black/5 dark:bg-white/5' : ''
+            }`}
+          >
+            <MessageSquare size={14} />
+          </button>
+        </Tooltip>
         
         {/* Circle Button: Delete Highlight */}
         {onDelete && (
-          <button
+          <Tooltip text="Delete Highlight">
+<button
             onClick={onDelete}
             style={{
               backgroundColor: shell.surface,
@@ -165,10 +168,10 @@ export function HighlightMenu({
               color: '#ef5350',
             }}
             className="w-9 h-9 rounded-full border shadow-2xl flex items-center justify-center cursor-pointer transition-transform active:scale-90 shrink-0"
-            title="Delete Highlight"
           >
             <Trash2 size={14} />
           </button>
+</Tooltip>
         )}
       </div>
 
@@ -197,22 +200,24 @@ export function HighlightMenu({
               autoFocus
             />
             <div className="absolute bottom-1 right-1 flex items-center gap-1.5">
-              <button
-                onClick={() => setShowNoteInput(false)}
-                style={{ borderColor: shell.border }}
-                className="w-6 h-6 rounded-full border flex items-center justify-center text-ink-text-muted hover:text-ink-text transition-colors cursor-pointer bg-ink-surface/50"
-                title="Cancel"
-              >
-                <X size={11} className="opacity-70" />
-              </button>
-              <button
-                onClick={() => onSave(selectedColor, note.trim() || undefined)}
-                style={{ backgroundColor: shell.accent, color: '#fff' }}
-                className="w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:opacity-90 shadow-sm"
-                title="Save"
-              >
-                <Check size={11} />
-              </button>
+              <Tooltip text="Cancel">
+                <button
+                  onClick={() => setShowNoteInput(false)}
+                  style={{ borderColor: shell.border }}
+                  className="w-6 h-6 rounded-full border flex items-center justify-center text-ink-text-muted hover:text-ink-text transition-colors cursor-pointer bg-ink-surface/50"
+                >
+                  <X size={11} className="opacity-70" />
+                </button>
+              </Tooltip>
+              <Tooltip text="Save">
+                <button
+                  onClick={() => onSave(selectedColor, note.trim() || undefined)}
+                  style={{ backgroundColor: shell.accent, color: '#fff' }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:opacity-90 shadow-sm"
+                >
+                  <Check size={11} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         </div>

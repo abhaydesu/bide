@@ -425,3 +425,16 @@ body {
 .epub-reader-container button[style*="left:"] {
   z-index: 60 !important;
 }
+
+/* ── Global Clickable Cursors ────────────────────────────────── */
+button,
+a,
+[role="button"],
+input[type="checkbox"],
+input[type="radio"],
+input[type="file"],
+input[type="submit"],
+select,
+label {
+  cursor: pointer;
+}

@@ -1,3 +1,4 @@
+import { Tooltip } from './Tooltip';
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Sun, Moon } from 'lucide-react';
@@ -83,13 +84,14 @@ export function Header({
         )}
 
         <div className={`flex items-center gap-3 ${splitMode ? '' : 'pr-1'}`}>
-          <button 
+          <Tooltip text="Toggle theme">
+<button 
             onClick={toggleTheme}
             className={`btn-press p-2 rounded-full text-ink-text ${splitMode ? pillClass : ''}`}
-            title="Toggle theme"
           >
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+</Tooltip>
           {rightContent}
         </div>
       </header>

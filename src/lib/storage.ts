@@ -298,3 +298,43 @@ export async function getManualFinishedCount(): Promise<number> {
 export async function setManualFinishedCount(count: number): Promise<void> {
   await localforage.setItem('lexiq_manual_finished_count', count);
 }
+
+export interface CustomList {
+  id: string;
+  name: string;
+  bookIds: string[];
+}
+
+const CUSTOM_LISTS_KEY = 'lexiq_custom_lists';
+
+export async function getCustomLists(): Promise<CustomList[]> {
+  const lists = await localforage.getItem<CustomList[]>(CUSTOM_LISTS_KEY);
+  return lists || [];
+}
+
+export async function createCustomList(name: string): Promise<CustomList> {
+  const lists = await getCustomLists();
+  const newList: CustomList = {
+    id: uuidv4(),
+    name,
+    bookIds: [],
+  };
+  lists.push(newList);
+  await localforage.setItem(CUSTOM_LISTS_KEY, lists);
+  return newList;
+}
+
+export async function deleteCustomList(id: string): Promise<void> {
+  const lists = await getCustomLists();
+  const filtered = lists.filter(l => l.id !== id);
+  await localforage.setItem(CUSTOM_LISTS_KEY, filtered);
+}
+
+export async function updateCustomListBooks(listId: string, bookIds: string[]): Promise<void> {
+  const lists = await getCustomLists();
+  const index = lists.findIndex(l => l.id === listId);
+  if (index !== -1) {
+    lists[index].bookIds = bookIds;
+    await localforage.setItem(CUSTOM_LISTS_KEY, lists);
+  }
+}

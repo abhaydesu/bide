@@ -1,3 +1,4 @@
+import { Tooltip } from '../common/Tooltip';
 import { useState, useEffect } from 'react';
 import type { BookMetadata } from '../../lib/storage';
 import { getReadingGoal, setReadingGoal, getManualFinishedCount, setManualFinishedCount } from '../../lib/storage';
@@ -151,13 +152,14 @@ export function TrackingOverview({ books, activity }: TrackingOverviewProps) {
             <div className="flex items-center justify-between mb-3">
               <h3 className="editorial-title text-xl font-medium text-ink-text">Reading Goal</h3>
               {goal !== null && !isEditingGoal && (
-                <button 
+                <Tooltip text="Edit Goal">
+<button 
                   onClick={handleEditClick}
-                  title="Edit Goal"
                   className="btn-press bg-ink-bg border border-ink-border/50 text-ink-accent p-2 rounded-full shadow-sm hover:bg-ink-surface/80 transition-colors"
                 >
                   <Pencil size={14} />
                 </button>
+</Tooltip>
               )}
             </div>
             

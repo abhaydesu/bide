@@ -1,3 +1,4 @@
+import { Tooltip } from './common/Tooltip';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ReactReader, ReactReaderStyle } from 'react-reader';
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Type, Highlighter, BookOpen, Trash2 } from 'lucide-react';
@@ -158,6 +159,16 @@ export function EpubReader({
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         rightArrowRef.current?.click();
+      }
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch((err) => {
+            console.error(`Error attempting to enable fullscreen: ${err.message}`);
+          });
+        } else {
+          document.exitFullscreen();
+        }
       }
     };
 
@@ -806,48 +817,51 @@ export function EpubReader({
         onThemeDropdownOpenChange={(isOpen) => isOpen && setFontOpen(false)}
       >
         {/* Font size */}
-        <button
-          onClick={() => applyFontSize(fontSize - 2)}
-          style={{ color: shell.text }}
-          className="reader-ctrl-btn btn-press p-2"
-          title="Smaller text"
-        >
-          <Minus size={13} />
-        </button>
+        <Tooltip text="Smaller text">
+          <button
+            onClick={() => applyFontSize(fontSize - 2)}
+            style={{ color: shell.text }}
+            className="reader-ctrl-btn btn-press p-2"
+          >
+            <Minus size={13} />
+          </button>
+        </Tooltip>
         <span
           style={{ color: shell.muted }}
           className="text-[11px] font-mono tabular-nums w-6 text-center select-none hidden sm:inline"
         >
           {fontSize}
         </span>
-        <button
-          onClick={() => applyFontSize(fontSize + 2)}
-          style={{ color: shell.text }}
-          className="reader-ctrl-btn btn-press p-2"
-          title="Larger text"
-        >
-          <Plus size={13} />
-        </button>
+        <Tooltip text="Larger text">
+          <button
+            onClick={() => applyFontSize(fontSize + 2)}
+            style={{ color: shell.text }}
+            className="reader-ctrl-btn btn-press p-2"
+          >
+            <Plus size={13} />
+          </button>
+        </Tooltip>
 
         {/* Font family dropdown */}
         <div className="relative" ref={fontRef}>
-          <button
-            onClick={() => setFontOpen(o => !o)}
-            style={{ color: shell.text, borderColor: fontOpen ? shell.accent : shell.border }}
-            className="reader-ctrl-btn flex items-center gap-1 px-2 py-1.5 border rounded-lg text-[11px] font-medium"
-            title="Change typeface"
-          >
-            <Type size={12} />
-            <span className="hidden sm:inline">{fontFamily === 'sans' ? 'Sans' : fontFamily === 'serif' ? 'Serif' : 'Mono'}</span>
-            <ChevronDown
-              size={10}
-              style={{
-                opacity:    0.5,
-                transform:  fontOpen ? 'rotate(180deg)' : 'none',
-                transition: 'transform 150ms ease',
-              }}
-            />
-          </button>
+          <Tooltip text="Change typeface">
+            <button
+              onClick={() => setFontOpen(o => !o)}
+              style={{ color: shell.text, borderColor: fontOpen ? shell.accent : shell.border }}
+              className="reader-ctrl-btn flex items-center gap-1 px-2 py-1.5 border rounded-lg text-[11px] font-medium"
+            >
+              <Type size={12} />
+              <span className="hidden sm:inline">{fontFamily === 'sans' ? 'Sans' : fontFamily === 'serif' ? 'Serif' : 'Mono'}</span>
+              <ChevronDown
+                size={10}
+                style={{
+                  opacity:    0.5,
+                  transform:  fontOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 150ms ease',
+                }}
+              />
+            </button>
+          </Tooltip>
           {fontOpen && (
             <div
               style={{ backgroundColor: shell.surface, borderColor: shell.border }}
@@ -879,7 +893,6 @@ export function EpubReader({
         {bookData && (
           <ReactReader
             url={bookData}
-          title=""
           location={location}
           locationChanged={handleLocationChange}
           getRendition={getRendition}
@@ -955,17 +968,18 @@ export function EpubReader({
                             {new Date(h.created_at).toLocaleDateString()}
                           </span>
                         </div>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteHighlight(h.id);
-                          }}
-                          style={{ color: shell.muted }}
-                          className="sidebar-delete-btn opacity-0 group-hover:opacity-100 hover:!text-red-500 p-0.5 rounded transition-opacity cursor-pointer"
-                          title="Delete highlight"
-                        >
-                          <Trash2 size={10} />
-                        </button>
+                        <Tooltip text="Delete highlight">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteHighlight(h.id);
+                            }}
+                            style={{ color: shell.muted }}
+                            className="sidebar-delete-btn opacity-0 group-hover:opacity-100 hover:!text-red-500 p-0.5 rounded transition-opacity cursor-pointer"
+                          >
+                            <Trash2 size={10} />
+                          </button>
+                        </Tooltip>
                       </div>
                       
                       <p
