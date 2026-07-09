@@ -1,7 +1,7 @@
 import { Tooltip } from './common/Tooltip';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ReactReader, ReactReaderStyle } from 'react-reader';
-import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Type, Highlighter, BookOpen, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Type, Highlighter, BookOpen, Trash2, ScrollText } from 'lucide-react';
 import type { ReaderTheme, CustomColors } from '../lib/theme';
 import { getShell } from '../lib/theme';
 import { updateBookProgress, logReadingActivity } from '../lib/storage';
@@ -101,6 +101,8 @@ export function EpubReader({
 
   // Responsive check
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 640);
+  const [viewMode, setViewMode] = useState<'paginated' | 'scrolled-doc'>(() => window.innerWidth < 640 ? 'scrolled-doc' : 'paginated');
+  
   useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 640);
@@ -787,6 +789,15 @@ export function EpubReader({
     titleArea: { display: 'none' },
   }), [shell, isMobile]);
 
+  // Handle flow change - epub.js sometimes needs a nudge to adjust its container when switching flows
+  useEffect(() => {
+    if (renditionRef.current) {
+      try {
+        renditionRef.current.flow(viewMode);
+      } catch (_) {}
+    }
+  }, [viewMode]);
+
   if (!bookData) {
     return (
       <div style={{ backgroundColor: shell.bg }} className="flex items-center justify-center h-screen">
@@ -816,6 +827,17 @@ export function EpubReader({
         onClose={onClose}
         onThemeDropdownOpenChange={(isOpen) => isOpen && setFontOpen(false)}
       >
+        {/* View Mode Toggle */}
+        <Tooltip text={viewMode === 'scrolled-doc' ? "Switch to paginated view" : "Switch to scroll view"}>
+          <button
+            onClick={() => setViewMode(m => m === 'scrolled-doc' ? 'paginated' : 'scrolled-doc')}
+            style={{ color: viewMode === 'scrolled-doc' ? shell.accent : shell.text }}
+            className="reader-ctrl-btn btn-press p-2"
+          >
+            {viewMode === 'scrolled-doc' ? <ScrollText size={14} /> : <BookOpen size={14} />}
+          </button>
+        </Tooltip>
+
         {/* Font size */}
         <Tooltip text="Smaller text">
           <button
@@ -893,10 +915,10 @@ export function EpubReader({
         {bookData && (
           <ReactReader
             url={bookData}
-          location={location}
-          locationChanged={handleLocationChange}
-          getRendition={getRendition}
-          epubOptions={{ flow: 'paginated' }}
+            location={location}
+            locationChanged={handleLocationChange}
+            getRendition={getRendition}
+            epubOptions={{ flow: viewMode, manager: 'continuous' }}
             readerStyles={readerStyles}
           />
         )}
@@ -1008,24 +1030,28 @@ export function EpubReader({
         )}
 
         {/* Floating nav arrows (outside iframe, so they receive pointer events) */}
-        <button
-          ref={leftArrowRef}
-          onClick={() => navigate('prev')}
-          style={{ color: shell.text }}
-          className="reader-nav-btn reader-nav-btn--left"
-          aria-label="Previous page"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <button
-          ref={rightArrowRef}
-          onClick={() => navigate('next')}
-          style={{ color: shell.text }}
-          className="reader-nav-btn reader-nav-btn--right"
-          aria-label="Next page"
-        >
-          <ChevronRight size={20} />
-        </button>
+        {viewMode === 'paginated' && (
+          <>
+            <button
+              ref={leftArrowRef}
+              onClick={() => navigate('prev')}
+              style={{ color: shell.text }}
+              className="reader-nav-btn reader-nav-btn--left"
+              aria-label="Previous page"
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <button
+              ref={rightArrowRef}
+              onClick={() => navigate('next')}
+              style={{ color: shell.text }}
+              className="reader-nav-btn reader-nav-btn--right"
+              aria-label="Next page"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* ── Bottom progress indicator ─────────────────────────── */}

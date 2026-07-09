@@ -1,7 +1,7 @@
 import { Tooltip } from './common/Tooltip';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { pdfjs, Document, Page } from 'react-pdf';
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, BookOpen, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, BookOpen, FileText, ScrollText } from 'lucide-react';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import type { ReaderTheme, CustomColors } from '../lib/theme';
@@ -25,6 +25,7 @@ import { getShell } from '../lib/theme';
 import { updateBookProgress, logReadingActivity } from '../lib/storage';
 import { ReaderToolbar } from './reader/ReaderToolbar';
 import { ReaderProgress } from './reader/ReaderProgress';
+import { VirtualPdfPage } from './reader/VirtualPdfPage';
 
 export function PdfReader({ 
   file, 
@@ -44,6 +45,7 @@ export function PdfReader({
   const [fileUrl,    setFileUrl]    = useState<string | null>(null);
   const [pageInput,  setPageInput]  = useState('');
   const [isTwoPage,  setIsTwoPage]  = useState(() => window.innerWidth >= 768);
+  const [viewMode,   setViewMode]   = useState<'paginated' | 'scroll'>(() => window.innerWidth < 640 ? 'scroll' : 'paginated');
 
   // Responsive check
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 640);
@@ -120,7 +122,19 @@ export function PdfReader({
       pageNumberRef.current = next;
       setPageNumber(next);
       localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(next));
-      containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (viewMode === 'paginated') {
+        containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      // If scroll mode, we'd need to find the DOM element and scroll to it, 
+      // but standard PDF rendering makes it tricky if heights vary. We can rely on native scroll.
+    }
+  }, [bookId, viewMode]);
+
+  const handleVisiblePage = useCallback((targetPage: number) => {
+    if (targetPage !== pageNumberRef.current) {
+      pageNumberRef.current = targetPage;
+      setPageNumber(targetPage);
+      localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(targetPage));
     }
   }, [bookId]);
 
@@ -237,16 +251,29 @@ export function PdfReader({
         onCustomColorsChange={onCustomColorsChange}
         onClose={onClose}
       >
-        {/* View Toggle */}
-        <Tooltip text={isTwoPage ? "Switch to single page view" : "Switch to two page view"}>
+        {/* View Mode Toggle */}
+        <Tooltip text={viewMode === 'scroll' ? "Switch to paginated view" : "Switch to scroll view"}>
           <button
-            onClick={() => setIsTwoPage(!isTwoPage)}
-            style={{ color: isTwoPage ? shell.accent : shell.text }}
-            className="hidden md:block reader-ctrl-btn btn-press p-2 mr-3"
+            onClick={() => setViewMode(m => m === 'scroll' ? 'paginated' : 'scroll')}
+            style={{ color: viewMode === 'scroll' ? shell.accent : shell.text }}
+            className="reader-ctrl-btn btn-press p-2 mr-1 md:mr-3"
           >
-            {isTwoPage ? <FileText size={15} /> : <BookOpen size={15} />}
+            {viewMode === 'scroll' ? <ScrollText size={15} /> : <BookOpen size={15} />}
           </button>
         </Tooltip>
+
+        {/* Two Page Toggle */}
+        {viewMode === 'paginated' && (
+          <Tooltip text={isTwoPage ? "Switch to single page view" : "Switch to two page view"}>
+            <button
+              onClick={() => setIsTwoPage(!isTwoPage)}
+              style={{ color: isTwoPage ? shell.accent : shell.text }}
+              className="hidden md:block reader-ctrl-btn btn-press p-2 mr-3"
+            >
+              {isTwoPage ? <FileText size={15} /> : <BookOpen size={15} />}
+            </button>
+          </Tooltip>
+        )}
 
         {/* Zoom */}
         <Tooltip text="Zoom out (Ctrl −)">
@@ -298,7 +325,7 @@ export function PdfReader({
         <Document
           file={fileUrl}
           onLoadSuccess={onDocumentLoadSuccess}
-          className="flex flex-col items-center my-auto"
+          className={`flex flex-col items-center ${viewMode === 'paginated' ? 'my-auto' : 'w-full pt-4'}`}
           loading={
             <div className="flex items-center justify-center h-64">
               <div
@@ -309,41 +336,54 @@ export function PdfReader({
           }
         >
           {/* key={pageNumber} triggers the pdf-page-enter animation on page change */}
-          <div className="flex gap-4">
-            <div
-              key={`p1-${pageNumber}`}
-              className="pdf-page-enter"
-              style={{ filter: shell.filter, transition: 'filter 300ms ease' }}
-            >
-              <Page
-                pageNumber={pageNumber}
-                scale={scale}
-                className="shadow-2xl"
-                renderTextLayer={true}
-                renderAnnotationLayer={true}
-              />
-            </div>
-            {isTwoPage && pageNumber + 1 <= (numPages || 1) && (
+          {viewMode === 'paginated' ? (
+            <div className="flex gap-4">
               <div
-                key={`p2-${pageNumber+1}`}
+                key={`p1-${pageNumber}`}
                 className="pdf-page-enter"
                 style={{ filter: shell.filter, transition: 'filter 300ms ease' }}
               >
                 <Page
-                  pageNumber={pageNumber + 1}
+                  pageNumber={pageNumber}
                   scale={scale}
                   className="shadow-2xl"
                   renderTextLayer={true}
                   renderAnnotationLayer={true}
                 />
               </div>
-            )}
-          </div>
+              {isTwoPage && pageNumber + 1 <= (numPages || 1) && (
+                <div
+                  key={`p2-${pageNumber+1}`}
+                  className="pdf-page-enter"
+                  style={{ filter: shell.filter, transition: 'filter 300ms ease' }}
+                >
+                  <Page
+                    pageNumber={pageNumber + 1}
+                    scale={scale}
+                    className="shadow-2xl"
+                    renderTextLayer={true}
+                    renderAnnotationLayer={true}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col w-full items-center">
+              {numPages && Array.from(new Array(numPages), (_, index) => (
+                <VirtualPdfPage 
+                  key={`scroll-p${index + 1}`} 
+                  pageNumber={index + 1} 
+                  scale={scale} 
+                  onVisible={handleVisiblePage} 
+                />
+              ))}
+            </div>
+          )}
         </Document>
       </div>
 
       {/* ── Bottom navigation bar ─────────────────────────────── */}
-      {numPages && (
+      {numPages && viewMode === 'paginated' && (
         <div
           style={{ borderColor: shell.border, backgroundColor: `${shell.surface}f0` }}
           className="absolute bottom-0 left-0 right-0 border-t backdrop-blur-md px-4 py-2.5 flex items-center justify-center gap-3"
@@ -395,6 +435,24 @@ export function PdfReader({
               <ChevronRight size={18} />
             </button>
           </Tooltip>
+        </div>
+      )}
+
+      {numPages && viewMode === 'scroll' && (
+        <div
+          style={{ borderColor: shell.border, backgroundColor: `${shell.surface}f0` }}
+          className="absolute bottom-0 left-0 right-0 border-t backdrop-blur-md px-4 py-2.5 flex items-center justify-center gap-3 pointer-events-none"
+        >
+          <div className="flex items-center gap-1.5 backdrop-blur-md px-3 py-1 rounded-full bg-black/10">
+            <span style={{ color: shell.muted }} className="text-[11px] select-none">Page</span>
+            <span 
+              style={{ color: shell.text }}
+              className="text-[11px] font-mono tabular-nums px-1 drop-shadow-sm"
+            >
+              {pageNumber}
+            </span>
+            <span style={{ color: shell.muted }} className="text-[11px] select-none">of {numPages}</span>
+          </div>
         </div>
       )}
     </div>
