@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Share, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface ReadingCalendarProps {
   activity: Record<string, number>;
@@ -164,9 +164,7 @@ export function ReadingCalendar({ activity }: ReadingCalendarProps) {
             <span className="text-xs font-medium text-ink-text-muted">day{bestStreak !== 1 ? 's' : ''} so far this year</span>
           </div>
         </div>
-        <button className="p-2 rounded-full bg-ink-surface/50 border border-ink-border/50 text-ink-text hover:bg-ink-surface transition-colors shadow-sm">
-          <Share size={16} />
-        </button>
+
       </div>
 
       {/* Month Selection */}
