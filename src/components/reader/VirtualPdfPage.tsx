@@ -47,6 +47,7 @@ export function VirtualPdfPage({ pageNumber, scale, onVisible, height = 800 }: V
   return (
     <div 
       ref={containerRef}
+      id={`pdf-page-${pageNumber}`}
       className="mb-6 flex justify-center w-full"
       style={{ minHeight: isVisible || hasRendered ? 'auto' : `${height * scale}px` }}
     >

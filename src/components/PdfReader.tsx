@@ -45,7 +45,11 @@ export function PdfReader({
   const [fileUrl,    setFileUrl]    = useState<string | null>(null);
   const [pageInput,  setPageInput]  = useState('');
   const [isTwoPage,  setIsTwoPage]  = useState(() => window.innerWidth >= 768);
-  const [viewMode,   setViewMode]   = useState<'paginated' | 'scroll'>(() => window.innerWidth < 640 ? 'scroll' : 'paginated');
+  const [viewMode,   setViewMode]   = useState<'paginated' | 'scroll'>(() => {
+    const saved = localStorage.getItem('lexiq-pdf-viewmode');
+    if (saved === 'scroll' || saved === 'paginated') return saved;
+    return window.innerWidth < 640 ? 'scroll' : 'paginated';
+  });
 
   // Responsive check
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 640);
@@ -62,6 +66,8 @@ export function PdfReader({
   const pageNumberRef = useRef<number>(pageNumber);
   const leftArrowRef  = useRef<HTMLButtonElement>(null);
   const rightArrowRef = useRef<HTMLButtonElement>(null);
+  const isScrollingToPageRef = useRef<boolean>(false);
+  const scrollTimerRef = useRef<any>(null);
 
   // Keep refs in sync
   useEffect(() => { pageNumberRef.current = pageNumber; }, [pageNumber]);
@@ -115,6 +121,34 @@ export function PdfReader({
     };
   }, [bookId]);
 
+  const scrollToPdfPage = useCallback((page: number) => {
+    if (!containerRef.current) return;
+    
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+    }
+    
+    isScrollingToPageRef.current = true;
+    const container = containerRef.current;
+    
+    const element = document.getElementById(`pdf-page-${page}`);
+    let topOffset = 0;
+    
+    if (element) {
+      topOffset = element.offsetTop - container.offsetTop;
+    } else {
+      // Fallback: estimate height if element is not in DOM yet
+      const pageHeight = (800 * scale) + 24;
+      topOffset = (page - 1) * pageHeight;
+    }
+    
+    container.scrollTop = topOffset;
+    
+    scrollTimerRef.current = setTimeout(() => {
+      isScrollingToPageRef.current = false;
+    }, 500);
+  }, [scale]);
+
   const jumpToPage = useCallback((targetPage: number) => {
     const max  = numPagesRef.current || 1;
     const next = Math.max(1, Math.min(targetPage, max));
@@ -124,19 +158,27 @@ export function PdfReader({
       localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(next));
       if (viewMode === 'paginated') {
         containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        scrollToPdfPage(next);
       }
-      // If scroll mode, we'd need to find the DOM element and scroll to it, 
-      // but standard PDF rendering makes it tricky if heights vary. We can rely on native scroll.
     }
-  }, [bookId, viewMode]);
+  }, [bookId, viewMode, scrollToPdfPage]);
 
   const handleVisiblePage = useCallback((targetPage: number) => {
+    if (isScrollingToPageRef.current) return;
     if (targetPage !== pageNumberRef.current) {
       pageNumberRef.current = targetPage;
       setPageNumber(targetPage);
       localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(targetPage));
     }
   }, [bookId]);
+
+  // Scroll to active page when switching to scroll view
+  useEffect(() => {
+    if (viewMode === 'scroll') {
+      scrollToPdfPage(pageNumberRef.current);
+    }
+  }, [viewMode, scrollToPdfPage]);
 
   const lastNavTime = useRef(0);
   // Stable navigate function using refs — no stale closures
@@ -203,11 +245,16 @@ export function PdfReader({
     setNumPages(n);
     numPagesRef.current = n;
     // Clamp saved page to valid range
-    setPageNumber(p => {
-      const clamped = Math.max(1, Math.min(p, n));
-      pageNumberRef.current = clamped;
-      return clamped;
-    });
+    const targetPage = Math.max(1, Math.min(pageNumberRef.current, n));
+    pageNumberRef.current = targetPage;
+    setPageNumber(targetPage);
+
+    if (viewMode === 'scroll') {
+      isScrollingToPageRef.current = true;
+      setTimeout(() => {
+        scrollToPdfPage(targetPage);
+      }, 200);
+    }
   }
 
   const goToPage = useCallback((raw: string | number) => {
@@ -254,7 +301,11 @@ export function PdfReader({
         {/* View Mode Toggle */}
         <Tooltip text={viewMode === 'scroll' ? "Switch to paginated view" : "Switch to scroll view"}>
           <button
-            onClick={() => setViewMode(m => m === 'scroll' ? 'paginated' : 'scroll')}
+            onClick={() => {
+              const nextMode = viewMode === 'scroll' ? 'paginated' : 'scroll';
+              setViewMode(nextMode);
+              localStorage.setItem('lexiq-pdf-viewmode', nextMode);
+            }}
             style={{ color: viewMode === 'scroll' ? shell.accent : shell.text }}
             className="reader-ctrl-btn btn-press p-2 mr-1 md:mr-3"
           >

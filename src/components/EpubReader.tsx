@@ -48,6 +48,12 @@ export function EpubReader({
   const [location, setLocation] = useState<string | number>(() =>
     localStorage.getItem(`lexiq-pos-${bookId}`) ?? 0,
   );
+  const locationRef = useRef<string | number>(location);
+  const relocationCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
   const [bookData, setBookData] = useState<string | ArrayBuffer | null>(null);
   const renditionRef   = useRef<any>(null);
   const registeredRef  = useRef(false);
@@ -101,7 +107,13 @@ export function EpubReader({
 
   // Responsive check
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 640);
-  const [viewMode, setViewMode] = useState<'paginated' | 'scrolled-doc'>(() => window.innerWidth < 640 ? 'scrolled-doc' : 'paginated');
+  const [viewMode, setViewMode] = useState<'paginated' | 'scrolled-doc'>(() => {
+    const saved = localStorage.getItem('lexiq-epub-viewmode');
+    if (saved === 'scrolled-doc' || saved === 'paginated') return saved;
+    return window.innerWidth < 640 ? 'scrolled-doc' : 'paginated';
+  });
+
+
   
   useEffect(() => {
     const handleResize = () => {
@@ -486,6 +498,7 @@ export function EpubReader({
   // Called once by ReactReader when the rendition is created
   const getRendition = useCallback((rendition: any) => {
     renditionRef.current = rendition;
+    relocationCountRef.current = 0;
 
     if (!registeredRef.current) {
       const reg = (name: string, bg: string, text: string, link: string) =>
@@ -687,6 +700,11 @@ export function EpubReader({
   }, []); // intentionally empty — called once at mount
 
   const handleLocationChange = useCallback((cfi: string) => {
+    relocationCountRef.current += 1;
+    if (relocationCountRef.current === 1 && locationRef.current !== 0 && cfi !== locationRef.current) {
+      console.log("Ignoring initial relocation to:", cfi, "target was:", locationRef.current);
+      return;
+    }
     setLocation(cfi);
     if (cfi) {
       localStorage.setItem(`lexiq-pos-${bookId}`, cfi);
@@ -830,7 +848,11 @@ export function EpubReader({
         {/* View Mode Toggle */}
         <Tooltip text={viewMode === 'scrolled-doc' ? "Switch to paginated view" : "Switch to scroll view"}>
           <button
-            onClick={() => setViewMode(m => m === 'scrolled-doc' ? 'paginated' : 'scrolled-doc')}
+            onClick={() => {
+              const nextMode = viewMode === 'scrolled-doc' ? 'paginated' : 'scrolled-doc';
+              setViewMode(nextMode);
+              localStorage.setItem('lexiq-epub-viewmode', nextMode);
+            }}
             style={{ color: viewMode === 'scrolled-doc' ? shell.accent : shell.text }}
             className="reader-ctrl-btn btn-press p-2"
           >
