@@ -109,6 +109,14 @@ export function Reader() {
     loadBook();
   }, [id, navigate]);
 
+  useEffect(() => {
+    if (book) {
+      document.title = `lexiq - ${book.name}`;
+    } else {
+      document.title = 'lexiq';
+    }
+  }, [book]);
+
   const handleClose = () => {
     navigate('/library');
   };

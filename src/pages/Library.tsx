@@ -37,6 +37,16 @@ export function Library() {
     loadBooks();
   }, []);
 
+  useEffect(() => {
+    const tabNames: Record<string, string> = {
+      overview: 'Overview',
+      lists: 'Lists',
+      all: 'Ebooks'
+    };
+    const tabName = tabNames[activeTab] || 'Library';
+    document.title = `lexiq - ${tabName}`;
+  }, [activeTab]);
+
   const loadBooks = async () => {
     setIsLoading(true);
     try {

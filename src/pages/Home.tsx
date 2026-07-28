@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTheme } from '../components/ThemeProvider';
@@ -6,6 +7,10 @@ import { LQIP } from '../lib/lqip';
 
 export function Home() {
   const { theme } = useTheme();
+
+  useEffect(() => {
+    document.title = 'lexiq';
+  }, []);
 
   return (
     <div className="bg-ink-bg min-h-screen text-ink-text flex flex-col selection:bg-ink-accent/30 selection:text-white transition-colors duration-300 relative">
