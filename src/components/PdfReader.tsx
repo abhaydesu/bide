@@ -84,9 +84,9 @@ export function PdfReader({
   // Track progress
   useEffect(() => {
     if (numPages) {
-      updateBookProgress(bookId, progress);
+      updateBookProgress(bookId, progress, undefined, pageNumber, numPages);
     }
-  }, [bookId, progress, numPages]);
+  }, [bookId, progress, pageNumber, numPages]);
 
   // Track reading session time
   useEffect(() => {

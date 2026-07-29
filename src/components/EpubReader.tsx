@@ -722,9 +722,9 @@ export function EpubReader({
   // Track progress
   useEffect(() => {
     if (totalLocs > 0) {
-      updateBookProgress(bookId, progress);
+      updateBookProgress(bookId, progress, undefined, displayPage, totalLocs);
     }
-  }, [bookId, progress, totalLocs]);
+  }, [bookId, progress, displayPage, totalLocs]);
 
   // Track reading session time
   useEffect(() => {

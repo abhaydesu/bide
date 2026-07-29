@@ -307,7 +307,12 @@ export function Library() {
           <div className="flex flex-col animate-fade-in">
             {/* Tab Content */}
             {activeTab === 'overview' && (
-              <TrackingOverview books={books} activity={activity} />
+              <TrackingOverview 
+                books={books} 
+                activity={activity} 
+                onRefreshBooks={loadBooks}
+                onStatusChange={handleStatusChange}
+              />
             )}
 
             {activeTab === 'lists' && (

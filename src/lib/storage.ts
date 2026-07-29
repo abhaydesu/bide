@@ -8,12 +8,16 @@ export type BookStatus = 'want-to-read' | 'reading' | 'finished' | 'abandoned';
 export interface BookMetadata {
   id: string;
   name: string;
+  title?: string;
+  author?: string;
   type: 'pdf' | 'epub';
   size: number;
   addedAt: number;
   coverImage?: string; // Base64 data URL
   status?: BookStatus; // Made optional for backward compatibility
   progress?: number; // 0 to 100
+  currentPage?: number;
+  totalPages?: number;
   lastRead?: number; // Timestamp of last read/interaction
 }
 
@@ -233,11 +237,33 @@ export async function updateBookName(id: string, newName: string): Promise<void>
   }
 }
 
-export async function updateBookProgress(id: string, progress: number, status?: BookStatus): Promise<void> {
+export async function updateBookMetadataDetails(id: string, newTitle: string, newAuthor: string): Promise<void> {
+  const metadataList = await getAllBookMetadata();
+  const index = metadataList.findIndex(b => b.id === id);
+  if (index !== -1) {
+    const trimmedTitle = newTitle.trim();
+    const trimmedAuthor = newAuthor.trim();
+    metadataList[index].title = trimmedTitle;
+    metadataList[index].author = trimmedAuthor;
+    metadataList[index].name = trimmedAuthor ? `${trimmedTitle} - ${trimmedAuthor}` : trimmedTitle;
+    await localforage.setItem(METADATA_KEY, metadataList);
+  }
+}
+
+export async function updateBookProgress(
+  id: string, 
+  progress: number, 
+  status?: BookStatus, 
+  currentPage?: number, 
+  totalPages?: number
+): Promise<void> {
   const metadataList = await getAllBookMetadata();
   const index = metadataList.findIndex(b => b.id === id);
   if (index !== -1) {
     metadataList[index].progress = Math.max(0, Math.min(100, Math.round(progress)));
+    metadataList[index].lastRead = Date.now();
+    if (currentPage !== undefined) metadataList[index].currentPage = currentPage;
+    if (totalPages !== undefined) metadataList[index].totalPages = totalPages;
     if (status) {
       metadataList[index].status = status;
     }
