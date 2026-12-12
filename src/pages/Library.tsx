@@ -1,7 +1,7 @@
 import { Tooltip } from '../components/common/Tooltip';
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronDown, Menu, X, Sun, Moon } from 'lucide-react';
+import { Plus, ChevronDown, Menu, X, Sun, Moon, DatabaseBackup } from 'lucide-react';
 import { getAllBookMetadata, deleteBook, saveBook, ensureCoverImage, updateBookName, updateBookStatus, getReadingActivity } from '../lib/storage';
 import type { BookMetadata, BookStatus } from '../lib/storage';
 import { useTheme } from '../components/ThemeProvider';
@@ -12,6 +12,8 @@ import { RenameDialog } from '../components/common/RenameDialog';
 import { BookCard } from '../components/library/BookCard';
 import { TrackingOverview } from '../components/library/TrackingOverview';
 import { ReadingLists } from '../components/library/ReadingLists';
+import { BackupDialog } from '../components/library/BackupDialog';
+import { BackupReminder } from '../components/library/BackupReminder';
 
 export function Library() {
   const [activeTab, setActiveTab] = useState<'overview' | 'lists' | 'all'>('overview');
@@ -23,6 +25,8 @@ export function Library() {
   const [isLoading, setIsLoading] = useState(true);
   const [bookToDelete, setBookToDelete] = useState<string | null>(null);
   const [bookToRename, setBookToRename] = useState<{ id: string; name: string } | null>(null);
+  const [isBackupOpen, setIsBackupOpen] = useState(false);
+  const [backupCheckKey, setBackupCheckKey] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
@@ -193,13 +197,24 @@ export function Library() {
             </div>
           }
           rightContent={
-            <button
-              onClick={handleButtonClick}
-              className="btn-pill px-5 py-2 bg-ink-text text-ink-bg flex items-center gap-2 shadow-sm rounded-full"
-            >
-              <Plus size={14} />
-              Add book
-            </button>
+            <div className="flex items-center gap-2">
+              <Tooltip text="Backup & restore">
+                <button
+                  onClick={() => setIsBackupOpen(true)}
+                  aria-label="Backup and restore"
+                  className="p-2 rounded-full text-ink-text-muted hover:text-ink-text hover:bg-ink-bg/60 transition-colors"
+                >
+                  <DatabaseBackup size={18} />
+                </button>
+              </Tooltip>
+              <button
+                onClick={handleButtonClick}
+                className="btn-pill px-5 py-2 bg-ink-text text-ink-bg flex items-center gap-2 shadow-sm rounded-full"
+              >
+                <Plus size={14} />
+                Add book
+              </button>
+            </div>
           }
         />
       </div>
@@ -256,6 +271,15 @@ export function Library() {
           </button>
 </Tooltip>
 
+          {/* Backup Pill */}
+          <button
+            onClick={() => { setIsBackupOpen(true); setIsNavExpanded(false); setMobileMenuOpen(false); }}
+            aria-label="Backup and restore"
+            className="p-2.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-ink-text shadow-lg hover:bg-ink-surface transition-colors"
+          >
+            <DatabaseBackup size={18} />
+          </button>
+
           {/* Add Book Pill */}
           <button
             onClick={handleButtonClick}
@@ -302,9 +326,21 @@ export function Library() {
             <h2 className="editorial-title text-2xl font-medium mb-3 text-ink-text">Your shelf is empty.</h2>
             <p className="text-sm text-ink-text-muted mb-8">Drop in an EPUB or PDF to begin.</p>
             <UploadDropzone onFileUpload={handleUpload} />
+            <button
+              onClick={() => setIsBackupOpen(true)}
+              className="mt-6 text-sm text-ink-text-muted hover:text-ink-text underline underline-offset-4 transition-colors"
+            >
+              Restore from a backup
+            </button>
           </div>
         ) : (
           <div className="flex flex-col animate-fade-in">
+            <BackupReminder
+              books={books}
+              refreshKey={backupCheckKey}
+              onBackup={() => setIsBackupOpen(true)}
+            />
+
             {/* Tab Content */}
             {activeTab === 'overview' && (
               <TrackingOverview 
@@ -349,6 +385,12 @@ export function Library() {
         confirmLabel="Delete"
         onConfirm={confirmDelete}
         onCancel={cancelDelete}
+      />
+
+      <BackupDialog
+        isOpen={isBackupOpen}
+        onClose={() => { setIsBackupOpen(false); setBackupCheckKey(k => k + 1); }}
+        onRestored={loadBooks}
       />
 
       <RenameDialog

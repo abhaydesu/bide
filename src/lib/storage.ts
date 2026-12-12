@@ -484,3 +484,47 @@ export async function requestPersistentStorage(): Promise<boolean> {
     return false;
   }
 }
+
+// ==========================================
+// BULK ACCESS (used by backup / restore)
+// ==========================================
+
+export async function saveAllBookMetadata(metadata: BookMetadata[]): Promise<void> {
+  await localforage.setItem(METADATA_KEY, metadata);
+}
+
+export async function getBookFile(metadata: BookMetadata): Promise<File | null> {
+  const stored = await localforage.getItem<unknown>(`lexiq_file_${metadata.id}`);
+  return stored === null ? null : toBookFile(stored, metadata);
+}
+
+export async function storeBookFile(id: string, blob: Blob): Promise<void> {
+  await localforage.setItem(`lexiq_file_${id}`, blob);
+}
+
+export async function setReadingActivity(activity: Record<string, number>): Promise<void> {
+  await localforage.setItem(ACTIVITY_KEY, activity);
+}
+
+export async function saveCustomLists(lists: CustomList[]): Promise<void> {
+  await localforage.setItem(CUSTOM_LISTS_KEY, lists);
+}
+
+const LAST_BACKUP_KEY = 'lexiq_last_backup_at';
+const BACKUP_SNOOZE_KEY = 'lexiq_backup_reminder_snoozed_until';
+
+export async function getLastBackupAt(): Promise<number | null> {
+  return localforage.getItem<number>(LAST_BACKUP_KEY);
+}
+
+export async function markBackupDone(): Promise<void> {
+  await localforage.setItem(LAST_BACKUP_KEY, Date.now());
+}
+
+export async function getBackupSnoozedUntil(): Promise<number | null> {
+  return localforage.getItem<number>(BACKUP_SNOOZE_KEY);
+}
+
+export async function snoozeBackupReminder(days: number): Promise<void> {
+  await localforage.setItem(BACKUP_SNOOZE_KEY, Date.now() + days * 24 * 60 * 60 * 1000);
+}
