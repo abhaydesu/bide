@@ -14,6 +14,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 interface PdfReaderProps {
   file: File;
   bookId: string;
+  initialPage: number;
   onClose: () => void;
   theme: ReaderTheme;
   customColors: CustomColors;
@@ -22,7 +23,7 @@ interface PdfReaderProps {
 }
 
 import { getShell } from '../lib/theme';
-import { updateBookProgress, logReadingActivity } from '../lib/storage';
+import { updateBookProgress, logReadingActivity, saveReadingPosition } from '../lib/storage';
 import { ReaderToolbar } from './reader/ReaderToolbar';
 import { ReaderProgress } from './reader/ReaderProgress';
 import { VirtualPdfPage } from './reader/VirtualPdfPage';
@@ -30,6 +31,7 @@ import { VirtualPdfPage } from './reader/VirtualPdfPage';
 export function PdfReader({ 
   file, 
   bookId, 
+  initialPage,
   onClose, 
   theme, 
   customColors, 
@@ -37,10 +39,7 @@ export function PdfReader({
   onCustomColorsChange 
 }: PdfReaderProps) {
   const [numPages,    setNumPages]   = useState<number | null>(null);
-  const [pageNumber,  setPageNumber] = useState<number>(() => {
-    const saved = localStorage.getItem(`lexiq-pdf-page-${bookId}`);
-    return saved ? parseInt(saved, 10) : 1;
-  });
+  const [pageNumber,  setPageNumber] = useState<number>(initialPage);
   const [scale,      setScale]      = useState(() => window.innerWidth < 640 ? 0.7 : 1.2);
   const [fileUrl,    setFileUrl]    = useState<string | null>(null);
   const [pageInput,  setPageInput]  = useState('');
@@ -155,7 +154,9 @@ export function PdfReader({
     if (next !== pageNumberRef.current) {
       pageNumberRef.current = next;
       setPageNumber(next);
-      localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(next));
+      saveReadingPosition(bookId, next).catch(err => {
+        console.warn('Failed to save reading position:', err);
+      });
       if (viewMode === 'paginated') {
         containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
@@ -169,7 +170,9 @@ export function PdfReader({
     if (targetPage !== pageNumberRef.current) {
       pageNumberRef.current = targetPage;
       setPageNumber(targetPage);
-      localStorage.setItem(`lexiq-pdf-page-${bookId}`, String(targetPage));
+      saveReadingPosition(bookId, targetPage).catch(err => {
+        console.warn('Failed to save reading position:', err);
+      });
     }
   }, [bookId]);
 

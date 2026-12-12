@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getBookById } from '../lib/storage';
-import type { Book } from '../lib/storage';
+import { getBookById, getHighlights, getReadingPosition } from '../lib/storage';
+import type { Book, Highlight, ReadingPosition } from '../lib/storage';
 import { PdfReader } from '../components/PdfReader';
 import { EpubReader } from '../components/EpubReader';
 
@@ -13,6 +13,8 @@ export function Reader() {
   const navigate = useNavigate();
   
   const [book, setBook] = useState<Book | null>(null);
+  const [initialHighlights, setInitialHighlights] = useState<Highlight[]>([]);
+  const [initialPosition, setInitialPosition] = useState<ReadingPosition | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,8 +94,14 @@ export function Reader() {
 
     const loadBook = async () => {
       try {
-        const data = await getBookById(id);
+        const [data, highlights, position] = await Promise.all([
+          getBookById(id),
+          getHighlights(id),
+          getReadingPosition(id),
+        ]);
         if (data) {
+          setInitialHighlights(highlights);
+          setInitialPosition(position);
           setBook(data);
         } else {
           setError('Book not found or could not be loaded.');
@@ -148,6 +156,7 @@ export function Reader() {
       <PdfReader 
         file={book.file} 
         bookId={id!} 
+        initialPage={typeof initialPosition === 'number' ? initialPosition : 1}
         onClose={handleClose} 
         theme={theme} 
         customColors={customColors}
@@ -162,6 +171,8 @@ export function Reader() {
       <EpubReader 
         file={book.file} 
         bookId={id!} 
+        initialLocation={typeof initialPosition === 'string' ? initialPosition : 0}
+        initialHighlights={initialHighlights}
         onClose={handleClose} 
         theme={theme} 
         customColors={customColors}

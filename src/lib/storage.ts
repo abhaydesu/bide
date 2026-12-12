@@ -163,6 +163,9 @@ export async function saveBook(file: File): Promise<BookMetadata> {
   allMetadata.sort((a, b) => b.addedAt - a.addedAt); // Sort newest first
   await localforage.setItem(METADATA_KEY, allMetadata);
 
+  // The library now holds something worth protecting from eviction.
+  void requestPersistentStorage();
+
   return metadata;
 }
 
@@ -194,8 +197,9 @@ export async function getBookById(id: string): Promise<Book | null> {
 }
 
 export async function deleteBook(id: string): Promise<void> {
-  // Remove file
+  // Remove file, highlights and reading position
   await localforage.removeItem(`lexiq_file_${id}`);
+  await deleteBookAnnotations(id);
   
   // Remove metadata
   const metadataList = await getAllBookMetadata();
@@ -362,5 +366,121 @@ export async function updateCustomListBooks(listId: string, bookIds: string[]): 
   if (index !== -1) {
     lists[index].bookIds = bookIds;
     await localforage.setItem(CUSTOM_LISTS_KEY, lists);
+  }
+}
+
+// ==========================================
+// HIGHLIGHTS & READING POSITIONS
+// ==========================================
+
+export interface Highlight {
+  id: string;
+  book_id: string;
+  cfi_range: string; // EPUB CFI range pointing at the highlighted text
+  text: string;
+  note?: string;
+  color: string;
+  created_at: string;
+  user_id?: string; // Legacy field from early builds; unused
+}
+
+/** EPUB positions are CFI strings, PDF positions are 1-based page numbers. */
+export type ReadingPosition = string | number;
+
+const highlightsKey = (bookId: string) => `lexiq_highlights_${bookId}`;
+const positionKey = (bookId: string) => `lexiq_position_${bookId}`;
+
+export async function getHighlights(bookId: string): Promise<Highlight[]> {
+  const highlights = await localforage.getItem<Highlight[]>(highlightsKey(bookId));
+  return Array.isArray(highlights) ? highlights : [];
+}
+
+export async function saveHighlights(bookId: string, highlights: Highlight[]): Promise<void> {
+  await localforage.setItem(highlightsKey(bookId), highlights);
+}
+
+export async function getReadingPosition(bookId: string): Promise<ReadingPosition | null> {
+  return localforage.getItem<ReadingPosition>(positionKey(bookId));
+}
+
+export async function saveReadingPosition(bookId: string, position: ReadingPosition): Promise<void> {
+  await localforage.setItem(positionKey(bookId), position);
+}
+
+async function deleteBookAnnotations(bookId: string): Promise<void> {
+  await Promise.all([
+    localforage.removeItem(highlightsKey(bookId)),
+    localforage.removeItem(positionKey(bookId)),
+  ]);
+}
+
+// ==========================================
+// LEGACY MIGRATION & DURABILITY
+// ==========================================
+
+const LEGACY_HIGHLIGHTS_PREFIX = 'lexiq-highlights-';
+const LEGACY_EPUB_POS_PREFIX = 'lexiq-pos-';
+const LEGACY_PDF_PAGE_PREFIX = 'lexiq-pdf-page-';
+
+function mergeHighlights(primary: Highlight[], secondary: Highlight[]): Highlight[] {
+  const seen = new Set(primary.map(h => h.id));
+  return [...primary, ...secondary.filter(h => !seen.has(h.id))];
+}
+
+/**
+ * Early builds kept highlights and reading positions in localStorage, which
+ * browsers (notably Safari) may evict and which is capped at ~5MB. Move them
+ * into IndexedDB. Idempotent: each legacy key is removed only after its data
+ * has been written, so an interrupted run simply resumes next launch.
+ */
+export async function migrateLegacyLocalStorage(): Promise<void> {
+  let keys: string[];
+  try {
+    keys = Object.keys(localStorage);
+  } catch {
+    return; // localStorage unavailable (e.g. blocked site data)
+  }
+
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw === null) continue;
+
+      if (key.startsWith(LEGACY_HIGHLIGHTS_PREFIX)) {
+        const bookId = key.slice(LEGACY_HIGHLIGHTS_PREFIX.length);
+        const legacy = JSON.parse(raw);
+        if (!Array.isArray(legacy)) continue;
+        const existing = await getHighlights(bookId);
+        await saveHighlights(bookId, mergeHighlights(existing, legacy));
+        localStorage.removeItem(key);
+      } else if (key.startsWith(LEGACY_EPUB_POS_PREFIX) || key.startsWith(LEGACY_PDF_PAGE_PREFIX)) {
+        const isPdf = key.startsWith(LEGACY_PDF_PAGE_PREFIX);
+        const bookId = key.slice((isPdf ? LEGACY_PDF_PAGE_PREFIX : LEGACY_EPUB_POS_PREFIX).length);
+        const position: ReadingPosition = isPdf ? parseInt(raw, 10) : raw;
+        if (isPdf && !Number.isFinite(position)) continue;
+        // A position already in IndexedDB is newer than the legacy one.
+        if ((await getReadingPosition(bookId)) === null) {
+          await saveReadingPosition(bookId, position);
+        }
+        localStorage.removeItem(key);
+      }
+    } catch (err) {
+      console.warn('Failed to migrate legacy storage key:', key, err);
+    }
+  }
+}
+
+/**
+ * Ask the browser not to evict Lexiq's data under storage pressure. Chrome
+ * decides silently; Firefox may show a one-time prompt, so we only ask once
+ * the user has books worth keeping.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
   }
 }

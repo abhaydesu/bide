@@ -4,13 +4,16 @@ import { ReactReader, ReactReaderStyle } from 'react-reader';
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Type, Highlighter, BookOpen, Trash2, ScrollText } from 'lucide-react';
 import type { ReaderTheme, CustomColors } from '../lib/theme';
 import { getShell } from '../lib/theme';
-import { updateBookProgress, logReadingActivity } from '../lib/storage';
+import { updateBookProgress, logReadingActivity, saveHighlights, saveReadingPosition } from '../lib/storage';
+import type { Highlight } from '../lib/storage';
 import { ReaderToolbar } from './reader/ReaderToolbar';
 import { ReaderProgress } from './reader/ReaderProgress';
 
 interface EpubReaderProps {
   file: File;
   bookId: string;
+  initialLocation: string | number;
+  initialHighlights: Highlight[];
   onClose: () => void;
   theme: ReaderTheme;
   customColors: CustomColors;
@@ -34,20 +37,19 @@ const FONT_LABELS: Record<FontFamily, string> = {
 
 import { v4 as uuidv4 } from 'uuid';
 import { HighlightMenu } from './reader/HighlightMenu';
-import type { Highlight } from '../lib/supabase-mock';
 
 export function EpubReader({ 
   file, 
   bookId, 
+  initialLocation,
+  initialHighlights,
   onClose, 
   theme, 
   customColors, 
   onThemeChange, 
   onCustomColorsChange 
 }: EpubReaderProps) {
-  const [location, setLocation] = useState<string | number>(() =>
-    localStorage.getItem(`lexiq-pos-${bookId}`) ?? 0,
-  );
+  const [location, setLocation] = useState<string | number>(initialLocation);
   const locationRef = useRef<string | number>(location);
   const relocationCountRef = useRef<number>(0);
 
@@ -72,14 +74,7 @@ export function EpubReader({
   const [loadingLocs,  setLoadingLocs]  = useState(false);
 
   // Highlights
-  const [highlights, setHighlights] = useState<Highlight[]>(() => {
-    try {
-      const data = localStorage.getItem(`lexiq-highlights-${bookId}`);
-      return data ? JSON.parse(data) : [];
-    } catch (_) {
-      return [];
-    }
-  });
+  const [highlights, setHighlights] = useState<Highlight[]>(initialHighlights);
 
   const [selection, setSelection] = useState<{
     cfiRange: string;
@@ -100,9 +95,13 @@ export function EpubReader({
   const bookIdRef = useRef<string>(bookId);
   useEffect(() => { bookIdRef.current = bookId; }, [bookId]);
 
-  // Save highlights whenever they change
+  // Save highlights whenever they change (skip the initial value we just loaded)
+  const loadedHighlightsRef = useRef(initialHighlights);
   useEffect(() => {
-    localStorage.setItem(`lexiq-highlights-${bookId}`, JSON.stringify(highlights));
+    if (highlights === loadedHighlightsRef.current) return;
+    saveHighlights(bookId, highlights).catch(err => {
+      console.error('Failed to save highlights:', err);
+    });
   }, [highlights, bookId]);
 
   // Responsive check
@@ -301,7 +300,6 @@ export function EpubReader({
     } else {
       const newHighlight: Highlight = {
         id: uuidv4(),
-        user_id: 'mock-user',
         book_id: bookIdRef.current,
         cfi_range: selection.cfiRange,
         text: selection.text,
@@ -707,7 +705,9 @@ export function EpubReader({
     }
     setLocation(cfi);
     if (cfi) {
-      localStorage.setItem(`lexiq-pos-${bookId}`, cfi);
+      saveReadingPosition(bookId, cfi).catch(err => {
+        console.warn('Failed to save reading position:', err);
+      });
       try {
         const loc = renditionRef.current?.book?.locations?.locationFromCfi(cfi);
         if (typeof loc === 'number' && loc >= 0) setCurrentLoc(loc);
