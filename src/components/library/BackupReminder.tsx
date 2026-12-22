@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { BookMetadata } from '../../lib/storage';
 import { getBackupSnoozedUntil, getLastBackupAt, snoozeBackupReminder } from '../../lib/storage';
 
@@ -30,7 +30,7 @@ export function BackupReminder({ books, refreshKey, onBackup }: BackupReminderPr
       if (snoozedUntil && snoozedUntil > now) {
         next = null;
       } else if (!lastBackup) {
-        if (now - oldestBook > GRACE_DAYS * DAY) next = "You haven't backed up your library yet.";
+        if (now - oldestBook > GRACE_DAYS * DAY) next = 'You haven’t backed up your library yet.';
       } else if (now - lastBackup > REMIND_AFTER_DAYS * DAY) {
         next = `Your last backup was ${Math.floor((now - lastBackup) / DAY)} days ago.`;
       }
@@ -47,24 +47,10 @@ export function BackupReminder({ books, refreshKey, onBackup }: BackupReminderPr
   };
 
   return (
-    <div className="mb-6 flex items-center gap-3 rounded-xl border border-ink-border/60 bg-ink-surface/70 backdrop-blur-xl px-4 py-3 animate-fade-in">
-      <ShieldCheck size={18} className="shrink-0 text-ink-text-muted" />
-      <p className="flex-1 text-sm text-ink-text-muted">
-        {text} <span className="hidden sm:inline">Your books and notes live only in this browser.</span>
-      </p>
-      <button
-        onClick={onBackup}
-        className="shrink-0 px-3.5 py-1.5 text-xs font-medium rounded-full bg-ink-text text-ink-bg hover:opacity-90 transition-opacity"
-      >
-        Back up
-      </button>
-      <button
-        onClick={dismiss}
-        aria-label="Remind me later"
-        className="shrink-0 text-ink-text-muted hover:text-ink-text transition-colors"
-      >
-        <X size={16} />
-      </button>
-    </div>
+    <aside className="lib-notice">
+      <p><strong>{text}</strong> Your books and notes live only in this browser.</p>
+      <button type="button" className="l-btn-quiet" onClick={onBackup}>Back up</button>
+      <button type="button" className="lib-notice-close" onClick={dismiss} aria-label="Remind me later"><X size={18} strokeWidth={1.75} /></button>
+    </aside>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArchiveRestore, FileJson, HardDriveDownload, Loader2, X } from 'lucide-react';
+import { ArchiveRestore, FileJson, HardDriveDownload, Loader2 } from 'lucide-react';
 import {
   BackupError,
   backupFileName,
@@ -9,10 +9,11 @@ import {
   restoreBackup,
 } from '../../lib/backup';
 import type { RestoreSummary } from '../../lib/backup';
+import { plural } from '../../lib/books';
 import { getLastBackupAt } from '../../lib/storage';
+import { Dialog } from '../common/Dialog';
 
 interface BackupDialogProps {
-  isOpen: boolean;
   onClose: () => void;
   /** Called after a restore changed the library, so the page can reload. */
   onRestored: () => void;
@@ -21,15 +22,11 @@ interface BackupDialogProps {
 type Busy = 'full' | 'notes' | 'restore' | null;
 
 function formatLastBackup(ts: number | null): string {
-  if (!ts) return 'Never backed up';
+  if (!ts) return 'You haven’t made a backup yet.';
   const days = Math.floor((Date.now() - ts) / (24 * 60 * 60 * 1000));
-  if (days === 0) return 'Last backup: today';
-  if (days === 1) return 'Last backup: yesterday';
-  return `Last backup: ${days} days ago`;
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (days === 0) return 'Your last backup was today.';
+  if (days === 1) return 'Your last backup was yesterday.';
+  return `Your last backup was ${days} days ago.`;
 }
 
 function describeRestore(s: RestoreSummary): string {
@@ -44,19 +41,15 @@ function describeRestore(s: RestoreSummary): string {
   return text;
 }
 
-export function BackupDialog({ isOpen, onClose, onRestored }: BackupDialogProps) {
+export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
   const [busy, setBusy] = useState<Busy>(null);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setMessage(null);
     getLastBackupAt().then(setLastBackupAt).catch(() => setLastBackupAt(null));
-  }, [isOpen]);
-
-  if (!isOpen) return null;
+  }, []);
 
   const run = async (kind: Exclude<Busy, null>, task: () => Promise<void>) => {
     setBusy(kind);
@@ -96,95 +89,37 @@ export function BackupDialog({ isOpen, onClose, onRestored }: BackupDialogProps)
     });
   };
 
-  const optionClass =
-    'w-full flex items-start gap-3 text-left p-3.5 rounded-xl border border-ink-border/60 hover:border-ink-border hover:bg-ink-surface transition-colors disabled:opacity-50 disabled:pointer-events-none';
-
   const icon = (kind: Busy, Icon: typeof HardDriveDownload) =>
-    busy === kind
-      ? <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-ink-text-muted" />
-      : <Icon size={18} className="mt-0.5 shrink-0 text-ink-text-muted" />;
+    busy === kind ? <Loader2 size={20} strokeWidth={1.75} className="animate-spin" /> : <Icon size={20} strokeWidth={1.75} />;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-        onClick={busy ? undefined : onClose}
-      />
-
-      <div
-        className="relative bg-ink-bg border border-ink-border rounded-2xl p-6 shadow-2xl max-w-md w-full animate-in fade-in zoom-in-95 duration-200"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="backup-dialog-title"
-      >
-        <button
-          onClick={onClose}
-          disabled={!!busy}
-          aria-label="Close"
-          className="absolute top-4 right-4 text-ink-text-muted hover:text-ink-text transition-colors disabled:opacity-40"
-        >
-          <X size={18} />
+    <Dialog title="Back up and restore" onClose={onClose} locked={!!busy}>
+      <p>
+        Your library lives only in this browser. Save a copy now and then, so clearing site data or changing devices never
+        costs you a book. {formatLastBackup(lastBackupAt)}
+      </p>
+      <div className="lib-options">
+        <button type="button" onClick={handleFullBackup} disabled={!!busy}>
+          {icon('full', HardDriveDownload)}
+          <span><strong>Back up everything</strong>Books, notes, lists, progress and settings in one .zip</span>
         </button>
-
-        <div className="mb-5 mt-2">
-          <h2 id="backup-dialog-title" className="text-xl font-serif font-medium text-ink-text mb-2">
-            Backup &amp; restore
-          </h2>
-          <p className="text-sm text-ink-text-muted leading-relaxed">
-            Your library lives only in this browser. Download a backup now and then, so clearing site data or switching
-            devices never costs you a highlight.
-          </p>
-          <p className="text-xs text-ink-text-muted mt-2">{formatLastBackup(lastBackupAt)}</p>
-        </div>
-
-        <div className="flex flex-col gap-2.5">
-          <button className={optionClass} onClick={handleFullBackup} disabled={!!busy}>
-            {icon('full', HardDriveDownload)}
-            <span>
-              <span className="block text-sm font-medium text-ink-text">Download full backup</span>
-              <span className="block text-xs text-ink-text-muted mt-0.5">
-                Books, highlights, notes, progress, lists and settings (.zip)
-              </span>
-            </span>
-          </button>
-
-          <button className={optionClass} onClick={handleNotesExport} disabled={!!busy}>
-            {icon('notes', FileJson)}
-            <span>
-              <span className="block text-sm font-medium text-ink-text">Export notes only</span>
-              <span className="block text-xs text-ink-text-muted mt-0.5">
-                Highlights, notes and progress without the book files (.json)
-              </span>
-            </span>
-          </button>
-
-          <button className={optionClass} onClick={() => restoreInputRef.current?.click()} disabled={!!busy}>
-            {icon('restore', ArchiveRestore)}
-            <span>
-              <span className="block text-sm font-medium text-ink-text">Restore from backup</span>
-              <span className="block text-xs text-ink-text-muted mt-0.5">
-                Merges into your library. Nothing here is deleted or overwritten.
-              </span>
-            </span>
-          </button>
-          <input
-            ref={restoreInputRef}
-            type="file"
-            accept=".zip,.json,application/zip,application/json"
-            onChange={handleRestoreFile}
-            className="hidden"
-          />
-        </div>
-
-        {message && (
-          <p
-            role="status"
-            className={`mt-4 text-sm leading-relaxed ${message.tone === 'error' ? 'text-red-500' : 'text-ink-text-muted'}`}
-          >
-            {message.text}
-          </p>
-        )}
+        <button type="button" onClick={handleNotesExport} disabled={!!busy}>
+          {icon('notes', FileJson)}
+          <span><strong>Save notes only</strong>Highlights, notes and progress in a small .json</span>
+        </button>
+        <button type="button" onClick={() => restoreInputRef.current?.click()} disabled={!!busy}>
+          {icon('restore', ArchiveRestore)}
+          <span><strong>Restore a backup</strong>Adds to your library without deleting anything</span>
+        </button>
       </div>
-    </div>
+      <input
+        ref={restoreInputRef}
+        type="file"
+        accept=".zip,.json,application/zip,application/json"
+        onChange={handleRestoreFile}
+        className="hidden"
+      />
+      <p role="status" className={message?.tone === 'error' ? 'lib-error' : 'lib-ok'}>{message?.text}</p>
+    </Dialog>
   );
 }

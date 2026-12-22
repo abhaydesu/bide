@@ -1,324 +1,159 @@
-import { Tooltip } from '../common/Tooltip';
-import { useState, useEffect } from 'react';
-import type { BookMetadata, BookStatus, CustomList } from '../../lib/storage';
-import { getCustomLists, createCustomList, deleteCustomList, updateCustomListBooks } from '../../lib/storage';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { describeBook, plural, STATUSES } from '../../lib/books';
+import type { BookMetadata, CustomList } from '../../lib/storage';
+import { createCustomList, deleteCustomList, getCustomLists, updateCustomListBooks } from '../../lib/storage';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { Dialog } from '../common/Dialog';
+import { BookGrid } from './BookCard';
+import type { BookActions } from './BookMenu';
+import { Cover } from './Cover';
 import { ListCard } from './ListCard';
-import { BookCard } from './BookCard';
-import { ChevronLeft, X, Settings2, Trash2 } from 'lucide-react';
 
-interface ReadingListsProps {
-  books: BookMetadata[];
-  onDelete: (e: React.MouseEvent, id: string) => void;
-  onRename: (e: React.MouseEvent, id: string, name: string) => void;
-  onStatusChange: (e: React.MouseEvent, id: string, status: BookStatus) => void;
-}
+const TINTS = ['straw', 'sky', 'rose', 'sage'];
 
-export function ReadingLists({ books, onDelete, onRename, onStatusChange }: ReadingListsProps) {
-  const [activeList, setActiveList] = useState<BookStatus | string | null>(null);
-  const [customLists, setCustomLists] = useState<CustomList[]>([]);
-  const [isCreatingList, setIsCreatingList] = useState(false);
-  const [isManagingBooks, setIsManagingBooks] = useState(false);
+export function ReadingLists({ books, actions }: { books: BookMetadata[]; actions: BookActions }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [custom, setCustom] = useState<CustomList[]>([]);
+  const [dialog, setDialog] = useState<'create' | 'choose' | 'delete' | null>(null);
 
   useEffect(() => {
-    getCustomLists().then(setCustomLists);
+    getCustomLists().then(setCustom);
   }, []);
 
-  const handleCreateList = async (name: string) => {
-    const newList = await createCustomList(name);
-    setCustomLists(prev => [...prev, newList]);
-    setIsCreatingList(false);
-  };
+  const lists = [
+    ...STATUSES.map(s => ({ id: s.value as string, name: s.label, custom: false, books: books.filter(b => (b.status ?? 'want-to-read') === s.value) })),
+    ...custom.map(l => ({ id: l.id, name: l.name, custom: true, books: books.filter(b => l.bookIds.includes(b.id)) })),
+  ];
+  const open = lists.find(l => l.id === openId);
 
-  const handleManageConfirm = async (selectedIds: string[]) => {
-    if (activeList) {
-      await updateCustomListBooks(activeList, selectedIds);
-      setCustomLists(prev => prev.map(l => l.id === activeList ? { ...l, bookIds: selectedIds } : l));
-      setIsManagingBooks(false);
-    }
-  };
-
-  const handleDeleteCustomList = async () => {
-    if (activeList) {
-      const currentList = customLists.find(l => l.id === activeList);
-      if (currentList && window.confirm(`Are you sure you want to delete the list "${currentList.name}"?`)) {
-        await deleteCustomList(activeList);
-        setCustomLists(prev => prev.filter(l => l.id !== activeList));
-        setActiveList(null);
-      }
-    }
-  };
-
-  const isCustomList = activeList ? !['want-to-read', 'reading', 'finished', 'abandoned'].includes(activeList) : false;
-  let listBooks: BookMetadata[] = [];
-  let listTitle = '';
-
-  if (activeList) {
-    if (isCustomList) {
-      const currentList = customLists.find(l => l.id === activeList);
-      if (currentList) {
-        listBooks = books.filter(b => currentList.bookIds.includes(b.id));
-        listTitle = currentList.name;
-      }
-    } else {
-      listBooks = books.filter(b => b.status === activeList);
-      const listTitles: Record<BookStatus, string> = {
-        'want-to-read': 'Want to Read',
-        'reading': 'Currently Reading',
-        'finished': 'Finished',
-        'abandoned': 'Did Not Finish'
-      };
-      listTitle = listTitles[activeList as BookStatus] || '';
-    }
-  }
-
-  if (activeList) {
+  if (open) {
     return (
-      <div className="animate-fade-in mt-6">
-        <Tooltip text="Back to lists">
-          <button 
-            onClick={() => setActiveList(null)}
-            className="btn-press flex items-center justify-center text-ink-text-muted hover:text-ink-text mb-8 p-2 rounded-full hover:bg-ink-surface border border-transparent hover:border-ink-border/50 transition-all w-fit"
-          >
-            <ChevronLeft size={24} />
-          </button>
-        </Tooltip>
-        
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <h2 className="editorial-title text-3xl font-medium drop-shadow-md">{listTitle}</h2>
-          {isCustomList && (
-            <div className="flex items-center gap-3">
-              <Tooltip text="Manage books">
-                <button
-                  onClick={() => setIsManagingBooks(true)}
-                  className="btn-press p-2 bg-ink-surface hover:bg-ink-surface/80 border border-ink-border rounded-lg text-ink-text transition-all shadow-sm"
-                >
-                  <Settings2 size={18} />
-                </button>
-              </Tooltip>
-              <Tooltip text="Delete list">
-<button
-                onClick={handleDeleteCustomList}
-                className="btn-press p-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-500 rounded-lg transition-all shadow-sm"
-              >
-                <Trash2 size={18} />
-              </button>
-</Tooltip>
+      <section className="lib-section">
+        <button type="button" className="lib-link lib-back" onClick={() => setOpenId(null)}><ArrowLeft size={18} strokeWidth={1.75} aria-hidden />All lists</button>
+        <header className="lib-head">
+          <div>
+            <h1>{open.name}</h1>
+            <p>{plural(open.books.length, 'book')}</p>
+          </div>
+          {open.custom && (
+            <div className="lib-head-actions">
+              <button type="button" className="l-btn-quiet" onClick={() => setDialog('choose')}>Choose books</button>
+              <button type="button" className="l-btn-quiet" onClick={() => setDialog('delete')}>Delete list</button>
             </div>
           )}
-        </div>
-        
-        {listBooks.length === 0 ? (
-          <div className="text-ink-text-muted text-center py-16 bg-ink-surface/80 backdrop-blur-xl rounded-3xl border border-ink-border/30">
-            No books in this list.
-          </div>
+        </header>
+        {open.books.length > 0 ? (
+          <BookGrid books={open.books} actions={actions} />
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 md:gap-8">
-            {listBooks.map(book => (
-              <BookCard 
-                key={book.id} 
-                book={book} 
-                onDelete={onDelete} 
-                onRename={onRename}
-                onStatusChange={onStatusChange}
-              />
-            ))}
-          </div>
+          <p className="lib-none">{open.custom ? 'Nothing on this list yet. Choose some books to add.' : 'Nothing here yet. Use the menu beside any book to move it here.'}</p>
         )}
-
-        {isManagingBooks && activeList && (
-          <ManageBooksDialog
-            isOpen={isManagingBooks}
+        {dialog === 'choose' && (
+          <ChooseBooksDialog
+            name={open.name}
             books={books}
-            selectedBookIds={customLists.find(l => l.id === activeList)?.bookIds || []}
-            onConfirm={handleManageConfirm}
-            onCancel={() => setIsManagingBooks(false)}
+            chosen={open.books.map(b => b.id)}
+            onCancel={() => setDialog(null)}
+            onSave={async ids => {
+              await updateCustomListBooks(open.id, ids);
+              setCustom(c => c.map(l => (l.id === open.id ? { ...l, bookIds: ids } : l)));
+              setDialog(null);
+            }}
           />
         )}
-      </div>
+        {dialog === 'delete' && (
+          <ConfirmDialog
+            title={`Delete “${open.name}”?`}
+            message="Only the list goes. The books on it stay in your library."
+            confirmLabel="Delete list"
+            onCancel={() => setDialog(null)}
+            onConfirm={async () => {
+              await deleteCustomList(open.id);
+              setCustom(c => c.filter(l => l.id !== open.id));
+              setDialog(null);
+              setOpenId(null);
+            }}
+          />
+        )}
+      </section>
     );
   }
 
-  const reading = books.filter(b => b.status === 'reading');
-  const wantToRead = books.filter(b => b.status === 'want-to-read');
-  const finished = books.filter(b => b.status === 'finished');
-  const abandoned = books.filter(b => b.status === 'abandoned');
-
   return (
-    <div className="flex flex-col gap-12 animate-fade-in mt-6">
-      <section>
-        <h3 className="editorial-title text-2xl font-medium mb-6">Reading status lists</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <ListCard title="Want to Read" books={wantToRead} onClick={() => setActiveList('want-to-read')} />
-          <ListCard title="Currently Reading" books={reading} onClick={() => setActiveList('reading')} />
-          <ListCard title="Finished" books={finished} onClick={() => setActiveList('finished')} />
-          <ListCard title="Did Not Finish" books={abandoned} onClick={() => setActiveList('abandoned')} />
-        </div>
-      </section>
-      
-      <section>
-        <h3 className="editorial-title text-2xl font-medium mb-6">Custom lists</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {customLists.map(list => {
-            const listBooks = books.filter(b => list.bookIds.includes(b.id));
-            return (
-              <ListCard 
-                key={list.id}
-                title={list.name}
-                books={listBooks}
-                onClick={() => setActiveList(list.id)}
-              />
-            );
-          })}
-          
-          <button 
-            onClick={() => setIsCreatingList(true)}
-            className="flex items-center gap-5 p-4 rounded-3xl bg-ink-surface/80 hover:bg-ink-surface border border-ink-border/30 hover:border-ink-border/60 transition-all w-full text-left text-ink-text-muted hover:text-ink-text backdrop-blur-xl"
-          >
-            <div className="w-24 h-24 shrink-0 bg-ink-surface/50 rounded-2xl flex items-center justify-center border border-ink-border/50">
-              <span className="text-3xl font-light text-ink-text">+</span>
-            </div>
-            <h4 className="editorial-title text-xl font-medium text-ink-text">New list</h4>
-          </button>
-        </div>
-      </section>
-
-      {isCreatingList && (
+    <section className="lib-section">
+      <header className="lib-head"><h1>Lists</h1></header>
+      <div className="lib-lists">
+        {lists.map((l, i) => <ListCard key={l.id} title={l.name} books={l.books} tint={TINTS[i % TINTS.length]} onClick={() => setOpenId(l.id)} />)}
+        <button type="button" className="lib-list lib-list-new" onClick={() => setDialog('create')}>
+          <Plus size={24} strokeWidth={1.75} aria-hidden />
+          <strong>New list</strong>
+        </button>
+      </div>
+      {dialog === 'create' && (
         <CreateListDialog
-          isOpen={isCreatingList}
-          onConfirm={handleCreateList}
-          onCancel={() => setIsCreatingList(false)}
+          onCancel={() => setDialog(null)}
+          onCreate={async name => {
+            const list = await createCustomList(name);
+            setCustom(c => [...c, list]);
+            setDialog(null);
+            setOpenId(list.id);
+          }}
         />
       )}
-    </div>
+    </section>
   );
 }
 
-function CreateListDialog({ isOpen, onConfirm, onCancel }: { isOpen: boolean, onConfirm: (name: string) => void, onCancel: () => void }) {
+function CreateListDialog({ onCreate, onCancel }: { onCreate: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState('');
-
-  useEffect(() => {
-    if (isOpen) setName('');
-  }, [isOpen]);
-
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (name.trim()) {
-      onConfirm(name.trim());
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-transparent" onClick={onCancel} />
-      <form onSubmit={handleSubmit} className="relative bg-ink-bg border border-ink-border rounded-2xl p-6 shadow-2xl max-w-sm w-full animate-in fade-in zoom-in-95 duration-200">
-        <button type="button" onClick={onCancel} className="absolute top-4 right-4 text-ink-text-muted hover:text-ink-text">
-          <X size={18} />
-        </button>
-        
-        <div className="mb-6 mt-2">
-          <h2 className="text-xl font-serif font-medium text-ink-text mb-2">Create New List</h2>
-          <p className="text-xs text-ink-text-muted mb-4">Enter a name for your custom reading list.</p>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full bg-ink-surface border border-ink-border rounded-lg px-3 py-2 text-sm text-ink-text focus:outline-none focus:border-ink-accent transition-colors"
-            placeholder="List name"
-            autoFocus
-          />
-        </div>
-        
-        <div className="flex items-center justify-end gap-3">
-          <button type="button" onClick={onCancel} className="px-4 py-2 text-sm font-medium text-ink-text-muted hover:text-ink-text">
-            Cancel
-          </button>
-          <button type="submit" disabled={!name.trim()} className="px-4 py-2 text-sm font-medium bg-ink-text text-ink-bg hover:bg-ink-text/90 rounded-lg transition-colors disabled:opacity-50">
-            Create
-          </button>
+    <Dialog title="New list" onClose={onCancel}>
+      <form
+        onSubmit={e => {
+          e.preventDefault();
+          if (name.trim()) onCreate(name.trim());
+        }}
+      >
+        <label className="lib-field">Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Summer reading" autoFocus /></label>
+        <div className="lib-dialog-actions">
+          <button type="button" className="l-btn-quiet" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="l-btn" disabled={!name.trim()}>Create</button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }
 
-interface ManageBooksDialogProps {
-  isOpen: boolean;
+interface ChooseBooksProps {
+  name: string;
   books: BookMetadata[];
-  selectedBookIds: string[];
-  onConfirm: (selectedIds: string[]) => void;
+  chosen: string[];
+  onSave: (ids: string[]) => void;
   onCancel: () => void;
 }
 
-function ManageBooksDialog({ isOpen, books, selectedBookIds, onConfirm, onCancel }: ManageBooksDialogProps) {
-  const [selected, setSelected] = useState<string[]>(selectedBookIds);
-
-  useEffect(() => {
-    setSelected(selectedBookIds);
-  }, [selectedBookIds, isOpen]);
-
-  if (!isOpen) return null;
-
-  const toggleBook = (id: string) => {
-    setSelected(prev => 
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    );
-  };
-
+function ChooseBooksDialog({ name, books, chosen, onSave, onCancel }: ChooseBooksProps) {
+  const [ids, setIds] = useState(chosen);
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-transparent" onClick={onCancel} />
-      
-      {/* Dialog */}
-      <div className="relative bg-ink-bg border border-ink-border rounded-2xl p-6 shadow-2xl max-w-md w-full animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[80vh]">
-        <button onClick={onCancel} className="absolute top-4 right-4 text-ink-text-muted hover:text-ink-text">
-          <X size={18} />
-        </button>
-        
-        <h2 className="text-xl font-serif font-medium text-ink-text mb-2">Manage books in list</h2>
-        <p className="text-xs text-ink-text-muted mb-4">Select which books belong to this list.</p>
-        
-        <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-2 my-2 no-scrollbar">
-          {books.length === 0 ? (
-            <div className="text-ink-text-muted text-center py-8">No books in library.</div>
-          ) : (
-            books.map(book => (
-              <label 
-                key={book.id} 
-                className="flex items-center justify-between p-3 rounded-xl bg-ink-surface/50 border border-ink-border/50 hover:bg-ink-surface cursor-pointer transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  {book.coverImage ? (
-                    <img src={book.coverImage} alt="" className="w-8 h-12 object-cover rounded shadow-sm" />
-                  ) : (
-                    <div className="w-8 h-12 bg-ink-bg flex items-center justify-center rounded border border-ink-border/30 text-ink-text-muted text-[8px] font-bold uppercase">
-                      {book.type}
-                    </div>
-                  )}
-                  <span className="text-sm font-medium text-ink-text line-clamp-1">{book.name.replace(/\.[^/.]+$/, "")}</span>
-                </div>
-                <input 
-                  type="checkbox" 
-                  checked={selected.includes(book.id)} 
-                  onChange={() => toggleBook(book.id)}
-                  className="w-4 h-4 rounded border-ink-border text-ink-accent focus:ring-ink-accent accent-ink-accent"
-                />
+    <Dialog title={`Books in “${name}”`} onClose={onCancel}>
+      <ul className="lib-choose">
+        {books.map(b => {
+          const { title, author } = describeBook(b);
+          return (
+            <li key={b.id}>
+              <label>
+                <Cover book={b} />
+                <span><strong>{title}</strong>{author}</span>
+                <input type="checkbox" checked={ids.includes(b.id)} onChange={() => setIds(p => (p.includes(b.id) ? p.filter(x => x !== b.id) : [...p, b.id]))} />
               </label>
-            ))
-          )}
-        </div>
-        
-        <div className="flex items-center justify-end gap-3 mt-4 pt-4 border-t border-ink-border/30">
-          <button onClick={onCancel} className="px-4 py-2 text-sm font-medium text-ink-text-muted hover:text-ink-text">
-            Cancel
-          </button>
-          <button onClick={() => onConfirm(selected)} className="px-4 py-2 text-sm font-medium bg-ink-text text-ink-bg hover:bg-ink-text/90 rounded-lg">
-            Save changes
-          </button>
-        </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="lib-dialog-actions">
+        <button type="button" className="l-btn-quiet" onClick={onCancel}>Cancel</button>
+        <button type="button" className="l-btn" onClick={() => onSave(ids)}>Save</button>
       </div>
-    </div>
+    </Dialog>
   );
 }

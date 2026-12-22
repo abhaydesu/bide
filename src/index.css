@@ -20,6 +20,9 @@
   --font-sans: "GeistSans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-serif: "GeistPixel", Georgia, Cambria, "Times New Roman", Times, serif;
   --font-pixel: "GeistPixel", monospace;
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-editorial: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-reading: "Lora", Georgia, serif;
   
   --color-ink-bg: var(--theme-bg);
   --color-ink-surface: var(--theme-surface);
@@ -28,6 +31,20 @@
   --color-ink-accent-hover: var(--theme-accent-hover);
   --color-ink-text: var(--theme-text);
   --color-ink-text-muted: var(--theme-text-muted);
+}
+
+/* Landing page palette. The values are set on .home, so the utilities must
+   read the variables where they're used (inline), not resolve them at :root. */
+@theme inline {
+  --color-h-page: var(--h-page);
+  --color-h-card: var(--h-card);
+  --color-h-sunk: var(--h-sunk);
+  --color-h-ink: var(--h-ink);
+  --color-h-text: var(--h-text);
+  --color-h-muted: var(--h-muted);
+  --color-h-line: var(--h-line);
+  --color-h-on-ink: var(--h-on-ink);
+  --color-h-on-ink-muted: var(--h-on-ink-muted);
 }
 
 :root {
@@ -96,7 +113,7 @@ body {
   }
 }
 
-.btn-press:active {
+.btn-press:not(:disabled):active {
   transform: scale(0.97);
 }
 
@@ -437,4 +454,439 @@ input[type="submit"],
 select,
 label {
   cursor: pointer;
+}
+
+/* Reader demo */
+.demo-reader {
+  transition: background-color 300ms var(--ease-out), color 300ms var(--ease-out);
+}
+
+.demo-sentence {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0.1em 0;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 200ms var(--ease-out);
+}
+
+.demo-sentence:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+
+.demo-swatch {
+  transition: background-color 150ms ease, transform 140ms var(--ease-out);
+}
+
+.demo-swatch:active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .demo-sentence[aria-pressed="false"]:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .demo-swatch:hover {
+    background-color: rgba(128, 128, 128, 0.14);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bg,
+  .demo-reader,
+  .demo-sentence {
+    transition: none;
+    animation: none;
+  }
+  .demo-swatch:active {
+    transform: none;
+  }
+}
+
+/* ── Landing page ─────────────────────────────────────────── */
+/* Warm paper, ink-black panels and pen-drawn doodles, framed over the sky photo. */
+.home {
+  --h-page: #f6f3ec;
+  --h-card: #fdfcf9;
+  --h-sunk: #ede8df;
+  --h-ink: #1d1c1a;
+  --h-text: #1b1a17;
+  --h-muted: #6e695f;
+  --h-line: #e3ddd2;
+  --h-on-ink: #f4f0e8;
+  --h-on-ink-muted: #a6a197;
+  font-family: var(--font-sans);
+}
+.dark .home {
+  --h-page: #161513;
+  --h-card: #1e1d1a;
+  --h-sunk: #252320;
+  --h-ink: #0d0d0c;
+  --h-text: #ece7de;
+  --h-muted: #9c968b;
+  --h-line: #2e2c28;
+  --h-on-ink: #f4f0e8;
+  --h-on-ink-muted: #9c968b;
+}
+
+.home h1,
+.home h2,
+.home h3 {
+  text-wrap: balance;
+}
+.home p,
+.home dd,
+.home li {
+  text-wrap: pretty;
+}
+.home :where(a, button, [role="button"]):focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 3px;
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+  font-weight: 380;
+  font-optical-sizing: auto;
+  font-feature-settings: "kern", "liga";
+}
+.font-reading {
+  font-family: var(--font-reading);
+}
+.home .h2 {
+  font-family: var(--font-editorial);
+  font-weight: 380;
+  font-optical-sizing: auto;
+  font-size: clamp(2rem, 3.6vw, 2.85rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.home .eyebrow {
+  font-size: 13px;
+  color: var(--h-muted);
+}
+
+/* Hero: a dark reading room, sketched in chalk, with soft window light and grain */
+.hero-room {
+  background:
+    radial-gradient(ellipse 55% 50% at 50% 34%, rgba(226, 186, 128, 0.16), transparent 70%),
+    radial-gradient(ellipse 90% 45% at 50% 105%, rgba(0, 0, 0, 0.55), transparent 70%),
+    linear-gradient(to bottom, #262420, #1a1917 60%, #141312);
+}
+.hero-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.13;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+.hero-title {
+  font-family: var(--font-editorial);
+  font-weight: 340;
+  font-optical-sizing: auto;
+  animation: rise-in 900ms var(--ease-out) 120ms both;
+}
+/* Photo backdrop: a soft fade-in, then a scrim so the cream text keeps its contrast */
+.hero-bg {
+  animation: hero-bg-in 1400ms var(--ease-out) both;
+}
+@keyframes hero-bg-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+.hero-scrim {
+  background:
+    linear-gradient(to bottom, rgba(12, 11, 9, 0.5), transparent 22%),
+    linear-gradient(to top, rgba(12, 11, 9, 0.55), transparent 35%),
+    linear-gradient(to right, rgba(12, 11, 9, 0.6), rgba(12, 11, 9, 0.12) 42%, transparent 62%);
+}
+@media (max-width: 767px) {
+  .hero-scrim {
+    background:
+      linear-gradient(to bottom, rgba(12, 11, 9, 0.6), transparent 34%),
+      linear-gradient(to top, rgba(12, 11, 9, 0.75), transparent 45%);
+  }
+}
+.hero-doodle {
+  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.45));
+  animation: rise-in 1000ms var(--ease-out) 250ms both;
+}
+
+/* Ink drawings: near-black on paper; flipped to warm white on dark panels and in dark mode */
+.doodle-img {
+  display: block;
+}
+.doodle-light,
+.dark .doodle-img {
+  filter: invert(1) hue-rotate(180deg) brightness(0.96);
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.stats-panel {
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+
+.glass {
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.nav-pill {
+  border-radius: 999px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .nav-pill:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+}
+
+.floating-nav {
+  opacity: 0;
+  transform: translateY(-12px);
+  visibility: hidden;
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s linear 220ms;
+}
+.floating-nav[data-visible] {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+/* Brush underline: wiped in from the left when its heading appears */
+.brush-underline {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 800ms var(--ease-in-out) 250ms;
+}
+.hero-title .brush-underline,
+.reveal[data-in] .brush-underline {
+  clip-path: inset(0 0 0 0);
+}
+.hero-title .brush-underline {
+  animation: wipe 800ms var(--ease-in-out) 700ms both;
+}
+@keyframes wipe {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.sparkle {
+  display: block;
+  height: auto;
+  pointer-events: none;
+}
+
+/* Reveal on scroll */
+.reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 500ms var(--ease-out), transform 500ms var(--ease-out);
+}
+.reveal[data-in] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Small pieces */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--h-muted);
+  background-color: var(--h-sunk);
+  white-space: nowrap;
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  background-color: var(--h-sunk);
+}
+.step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 999px;
+  font-family: var(--font-editorial);
+  font-size: 22px;
+  background-color: var(--h-card);
+}
+.home .doodle {
+  color: var(--h-text);
+}
+.principle .doodle {
+  transition: transform 500ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .principle:hover .doodle {
+    transform: rotate(-3deg) scale(1.04);
+  }
+  .data-tab:hover {
+    background-color: color-mix(in srgb, var(--h-sunk) 60%, transparent);
+  }
+  .footer-link:hover {
+    color: var(--h-on-ink);
+  }
+}
+.data-tab {
+  transition: background-color 150ms ease;
+}
+.open-row {
+  transition: background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .open-row:hover {
+    background-color: color-mix(in srgb, var(--h-sunk) 55%, transparent);
+  }
+  .open-row:hover .open-link {
+    background-color: var(--h-text);
+    color: var(--h-page);
+  }
+}
+.open-link {
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.footer-link {
+  font-size: 13px;
+  color: var(--h-on-ink-muted);
+  transition: color 150ms ease;
+}
+.footer-mark {
+  letter-spacing: -0.04em;
+  background: linear-gradient(to bottom, var(--h-on-ink) 30%, color-mix(in srgb, var(--h-on-ink) 25%, transparent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ink-panel {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.dark .ink-panel {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.page-shadow {
+  box-shadow:
+    0 0 0 1px rgba(30, 24, 16, 0.08),
+    0 2px 4px -1px rgba(30, 24, 16, 0.08),
+    0 14px 26px -12px rgba(30, 24, 16, 0.3);
+}
+
+/* Marquee of file sources */
+.marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+}
+.marquee-track {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  animation: marquee 40s linear infinite;
+}
+.marquee:hover .marquee-track,
+.marquee[data-paused] .marquee-track {
+  animation-play-state: paused;
+}
+@keyframes marquee {
+  to { transform: translateX(calc(-50% - 4px)); }
+}
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--h-muted);
+  background-color: var(--h-sunk);
+  white-space: nowrap;
+}
+
+/* A marker stroke under the line, in the passage's highlight color. */
+
+/* Data section + FAQ */
+.fade-swap {
+  animation: fade-in 300ms ease both;
+}
+.faq-panel {
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms var(--ease-out);
+}
+.faq-panel[data-open] {
+  grid-template-rows: 1fr;
+}
+
+/* Drop zone */
+.drop-zone {
+  background-color: var(--h-page);
+  background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='12' ry='12' stroke='%23a09a8f' stroke-width='1.5' stroke-dasharray='5%2c 7' stroke-linecap='round'/%3e%3c/svg%3e");
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+.drop-zone[data-dragging] {
+  background-color: var(--h-sunk);
+  box-shadow: 0 0 0 2px var(--theme-accent);
+}
+
+.error-text {
+  color: #b42318;
+}
+.dark .error-text {
+  color: #f97066;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-reader,
+  .demo-sentence,
+  .reveal,
+  .floating-nav,
+  .faq-panel,
+  .principle .doodle,
+  .open-row {
+    transition: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+  .hero-title,
+  .fade-swap,
+  .marquee-track {
+    animation: none;
+  }
+  .hero-doodle,
+  .hero-title .brush-underline {
+    animation: none;
+  }
+  .brush-underline {
+    transition: none;
+    clip-path: none;
+  }
+  .demo-swatch:active {
+    transform: none;
+  }
 }

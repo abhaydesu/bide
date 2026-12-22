@@ -6,6 +6,9 @@ import App from './App.tsx'
 import { BrowserRouter } from 'react-router-dom'
 import { ThemeProvider } from './components/ThemeProvider'
 import { getAllBookMetadata, migrateLegacyLocalStorage, requestPersistentStorage } from './lib/storage'
+import { initInstallPrompt } from './lib/install'
+
+initInstallPrompt()
 
 async function prepareStorage() {
   try {

@@ -26,7 +26,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light');
+    // Switch colours in one frame: without this, every element's colour transition fires at once and the swap smears.
+    const style = document.createElement('style');
+    style.append(document.createTextNode('*,*::before,*::after{transition:none !important}'));
+    document.head.append(style);
+    const next: Theme = theme === 'light' ? 'dark' : 'light';
+    document.documentElement.classList.remove('light', 'dark');
+    document.documentElement.classList.add(next);
+    void document.body.offsetHeight; // commit the new colours while transitions are off
+    setTheme(next);
+    requestAnimationFrame(() => requestAnimationFrame(() => style.remove()));
   };
 
   return (

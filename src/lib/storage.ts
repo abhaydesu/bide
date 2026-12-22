@@ -528,3 +528,15 @@ export async function getBackupSnoozedUntil(): Promise<number | null> {
 export async function snoozeBackupReminder(days: number): Promise<void> {
   await localforage.setItem(BACKUP_SNOOZE_KEY, Date.now() + days * 24 * 60 * 60 * 1000);
 }
+
+export function isSupportedBookFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith('.epub') || name.endsWith('.pdf') ||
+    file.type === 'application/epub+zip' || file.type === 'application/pdf';
+}
+
+/** Add a book, or return the existing one if this exact file is already in the library. */
+export async function addOrFindBook(file: File): Promise<BookMetadata> {
+  const existing = (await getAllBookMetadata()).find(b => b.name === file.name && b.size === file.size);
+  return existing ?? saveBook(file);
+}

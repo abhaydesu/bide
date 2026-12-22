@@ -1,404 +1,257 @@
-import { Tooltip } from '../components/common/Tooltip';
-import { useEffect, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronDown, Menu, X, Sun, Moon, DatabaseBackup } from 'lucide-react';
-import { getAllBookMetadata, deleteBook, saveBook, ensureCoverImage, updateBookName, updateBookStatus, getReadingActivity } from '../lib/storage';
-import type { BookMetadata, BookStatus } from '../lib/storage';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { DatabaseBackup, House, Library as Books, List, Moon, Plus, Sun } from 'lucide-react';
+import { describeBook, plural } from '../lib/books';
+import {
+  addOrFindBook, deleteBook, ensureCoverImage, getAllBookMetadata, getReadingActivity,
+  isSupportedBookFile, updateBookMetadataDetails, updateBookStatus,
+} from '../lib/storage';
+import type { BookMetadata } from '../lib/storage';
 import { useTheme } from '../components/ThemeProvider';
-import { UploadDropzone } from '../components/UploadDropzone';
-import { Header } from '../components/common/Header';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
-import { RenameDialog } from '../components/common/RenameDialog';
-import { BookCard } from '../components/library/BookCard';
-import { TrackingOverview } from '../components/library/TrackingOverview';
-import { ReadingLists } from '../components/library/ReadingLists';
+import { ON_PAGE } from '../components/landing/cast';
+import { Shelf } from '../components/landing/Shelf';
+import { Sprite } from '../components/landing/Sprite';
 import { BackupDialog } from '../components/library/BackupDialog';
 import { BackupReminder } from '../components/library/BackupReminder';
+import { BookGrid } from '../components/library/BookCard';
+import type { BookActions } from '../components/library/BookMenu';
+import { EditBookDialog } from '../components/library/EditBookDialog';
+import { InstallBanner } from '../components/library/InstallBanner';
+import { ReadingLists } from '../components/library/ReadingLists';
+import { TrackingOverview } from '../components/library/TrackingOverview';
+import '../lexiq.css';
+import '../components/library/library.css';
+
+const VIEWS = [
+  { id: 'overview', label: 'Overview', icon: House },
+  { id: 'books', label: 'Books', icon: Books },
+  { id: 'lists', label: 'Lists', icon: List },
+] as const;
+type View = (typeof VIEWS)[number]['id'];
+
+const newestFirst = (books: BookMetadata[]) => [...books].sort((a, b) => b.addedAt - a.addedAt);
 
 export function Library() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'lists' | 'all'>('overview');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isNavExpanded, setIsNavExpanded] = useState(false);
-  const { theme, toggleTheme } = useTheme();
-  const [books, setBooks] = useState<BookMetadata[]>([]);
-  const [activity, setActivity] = useState<Record<string, number>>({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [bookToDelete, setBookToDelete] = useState<string | null>(null);
-  const [bookToRename, setBookToRename] = useState<{ id: string; name: string } | null>(null);
-  const [isBackupOpen, setIsBackupOpen] = useState(false);
-  const [backupCheckKey, setBackupCheckKey] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
+  const dark = theme === 'dark';
+  const [params, setParams] = useSearchParams();
+  const view: View = VIEWS.find(v => v.id === params.get('view'))?.id ?? 'overview';
+  // Bumped when the current tab is chosen again, so an open list goes back to all lists.
+  const [visit, setVisit] = useState(0);
+  const show = (id: View) => {
+    setParams(id === 'overview' ? {} : { view: id });
+    setVisit(v => v + 1);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
 
-  const getGreeting = () => {
-    const hr = new Date().getHours();
-    if (hr < 12) return "Good morning";
-    if (hr < 18) return "Good afternoon";
-    return "Good evening";
+  const [books, setBooks] = useState<BookMetadata[] | null>(null);
+  const [activity, setActivity] = useState<Record<string, number>>({});
+  const [editing, setEditing] = useState<BookMetadata | null>(null);
+  const [deleting, setDeleting] = useState<BookMetadata | null>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [backupChecks, setBackupChecks] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const load = async () => {
+    try {
+      const [data, days] = await Promise.all([getAllBookMetadata(), getReadingActivity()]);
+      setBooks(newestFirst(data));
+      setActivity(days);
+      // Books added by early versions may still be missing a cover.
+      let found = false;
+      for (const book of data.filter(b => !b.coverImage)) {
+        if (await ensureCoverImage(book.id)) found = true;
+      }
+      if (found) setBooks(newestFirst(await getAllBookMetadata()));
+    } catch (err) {
+      console.error('Failed to load books:', err);
+      setBooks(b => b ?? []);
+      setError('Couldn’t load your library. Reload the page to try again.');
+    }
   };
 
   useEffect(() => {
-    loadBooks();
+    void load();
   }, []);
 
   useEffect(() => {
-    const tabNames: Record<string, string> = {
-      overview: 'Overview',
-      lists: 'Lists',
-      all: 'Ebooks'
-    };
-    const tabName = tabNames[activeTab] || 'Library';
-    document.title = `lexiq - ${tabName}`;
-  }, [activeTab]);
+    document.title = `lexiq - ${VIEWS.find(v => v.id === view)!.label}`;
+  }, [view]);
 
-  const loadBooks = async () => {
-    setIsLoading(true);
+  const addFiles = async (files: File[]) => {
+    const supported = files.filter(isSupportedBookFile);
+    if (!supported.length) {
+      if (files.length) setError('Lexiq opens EPUB and PDF files. Try another file.');
+      return;
+    }
+    setError('');
+    setAdding(true);
     try {
-      const [data, activityData] = await Promise.all([
-        getAllBookMetadata(),
-        getReadingActivity()
-      ]);
-      
-      setBooks(data.sort((a, b) => b.addedAt - a.addedAt));
-      setActivity(activityData);
-
-      // Retroactively fetch missing covers in the background
-      const missingCovers = data.filter(b => !b.coverImage);
-      if (missingCovers.length > 0) {
-        let updated = false;
-        for (const book of missingCovers) {
-          const cover = await ensureCoverImage(book.id);
-          if (cover) updated = true;
-        }
-        if (updated) {
-          const newMetadata = await getAllBookMetadata();
-          setBooks(newMetadata.sort((a, b) => b.addedAt - a.addedAt));
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load books:', error);
+      const added = [];
+      for (const file of supported) added.push(await addOrFindBook(file));
+      if (added.length === 1) return navigate(`/read/${added[0].id}`);
+      await load();
+      show('books');
+    } catch (err) {
+      console.error('Failed to add book:', err);
+      setError('Couldn’t add that book. Check the file isn’t damaged and try again.');
+      await load();
     } finally {
-      setIsLoading(false);
+      setAdding(false);
     }
   };
 
-  const handleUpload = async (file: File) => {
-    try {
-      const newBook = await saveBook(file);
-      navigate(`/read/${newBook.id}`);
-    } catch (error) {
-      console.error('Upload failed:', error);
-      alert('Failed to save the book.');
-    }
+  const actions: BookActions = {
+    onEdit: setEditing,
+    onDelete: setDeleting,
+    onStatus: async (book, status) => {
+      await updateBookStatus(book.id, status);
+      await load();
+    },
   };
 
-  const handleButtonClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      handleUpload(file);
-    }
-  };
-
-  const handleDelete = (e: React.MouseEvent, id: string) => {
-    e.preventDefault(); // Prevent navigating to the reader
-    e.stopPropagation();
-    setBookToDelete(id);
-  };
-
-  const confirmDelete = async () => {
-    if (bookToDelete) {
-      await deleteBook(bookToDelete);
-      loadBooks();
-      setBookToDelete(null);
-    }
-  };
-
-  const cancelDelete = () => {
-    setBookToDelete(null);
-  };
-
-  const handleRenameClick = (e: React.MouseEvent, id: string, name: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setBookToRename({ id, name });
-  };
-
-  const handleRenameConfirm = async (newName: string) => {
-    if (bookToRename) {
-      await updateBookName(bookToRename.id, newName);
-      loadBooks();
-      setBookToRename(null);
-    }
-  };
-
-  const handleRenameCancel = () => {
-    setBookToRename(null);
-  };
-
-  const handleStatusChange = async (_e: React.MouseEvent, id: string, status: BookStatus) => {
-    await updateBookStatus(id, status);
-    loadBooks();
-  };
+  const pick = () => fileInput.current?.click();
+  const notices = (
+    <div className="lib-notices">
+      <InstallBanner hasBooks={!!books?.length} />
+      <BackupReminder books={books ?? []} refreshKey={backupChecks} onBackup={() => setBackupOpen(true)} />
+    </div>
+  );
+  const tabs = (className: string) => (
+    <nav aria-label="Library" className={className}>
+      {VIEWS.map(({ id, label, icon: Icon }) => (
+        <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => show(id)}>
+          <Icon size={22} strokeWidth={1.75} aria-hidden />
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
 
   return (
-    <div className="min-h-screen bg-ink-bg text-ink-text flex flex-col selection:bg-ink-accent/30 selection:text-white transition-colors duration-300 relative overflow-hidden">
-      
-      {/* Full-Screen Background Image for Library Hero */}
-      <div 
-        className="absolute top-0 left-0 w-full h-[60vh] z-0 transition-opacity duration-700 ease-in-out bg-no-repeat"
-        style={{
-          backgroundImage: `url('/dither-header.png')`,
-          backgroundPosition: 'bottom center',
-          backgroundSize: 'cover',
-          opacity: 0.8
+    <div
+      className="lexiq lib"
+      onDragEnter={e => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={e => e.preventDefault()}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={e => {
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        void addFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept=".epub,.pdf,application/epub+zip,application/pdf"
+        className="hidden"
+        onChange={e => {
+          void addFiles(Array.from(e.target.files ?? []));
+          e.target.value = '';
         }}
       />
-      {/* Multi-stop gradient fade */}
-      <div className="absolute top-0 left-0 w-full h-[60vh] z-0 pointer-events-none">
-        <div className="absolute bottom-0 left-0 w-full h-[30vh] bg-gradient-to-t from-ink-bg to-transparent" />
-        <div className="absolute top-0 left-0 w-full h-[60vh] bg-ink-bg/30" />
-      </div>
 
-      <div className="hidden md:block">
-        <Header 
-          isFixed={false}
-          splitMode={false}
-          maxWidthClass="max-w-4xl"
-          centerContent={
-            <div className="flex items-center gap-6 px-4">
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`text-sm font-medium tracking-wide transition-colors ${
-                  activeTab === 'overview' ? 'text-ink-accent' : 'text-ink-text hover:text-ink-text-muted'
-                }`}
-              >
-                Overview
-              </button>
-              <button
-                onClick={() => setActiveTab('lists')}
-                className={`text-sm font-medium tracking-wide transition-colors ${
-                  activeTab === 'lists' ? 'text-ink-accent' : 'text-ink-text hover:text-ink-text-muted'
-                }`}
-              >
-                Lists
-              </button>
-              <button
-                onClick={() => setActiveTab('all')}
-                className={`text-sm font-medium tracking-wide transition-colors ${
-                  activeTab === 'all' ? 'text-ink-accent' : 'text-ink-text hover:text-ink-text-muted'
-                }`}
-              >
-                Ebooks
-              </button>
-            </div>
-          }
-          rightContent={
-            <div className="flex items-center gap-2">
-              <Tooltip text="Backup & restore">
-                <button
-                  onClick={() => setIsBackupOpen(true)}
-                  aria-label="Backup and restore"
-                  className="p-2 rounded-full text-ink-text-muted hover:text-ink-text hover:bg-ink-bg/60 transition-colors"
-                >
-                  <DatabaseBackup size={18} />
-                </button>
-              </Tooltip>
-              <button
-                onClick={handleButtonClick}
-                className="btn-pill px-5 py-2 bg-ink-text text-ink-bg flex items-center gap-2 shadow-sm rounded-full"
-              >
-                <Plus size={14} />
-                Add book
-              </button>
-            </div>
-          }
-        />
-      </div>
-
-      {/* Floating Hamburger Nav (Mobile Only) */}
-      <div className="md:hidden fixed bottom-6 right-4 z-[100] flex items-center gap-3">
-        {/* Expanded Pills */}
-        <div className={`flex items-center gap-3 transition-all duration-300 ease-out origin-right ${isNavExpanded ? 'opacity-100 translate-x-0 scale-100' : 'opacity-0 translate-x-8 scale-95 pointer-events-none'}`}>
-          
-          {/* Dropdown Pill */}
-          <div className="relative">
-            <button 
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-sm font-medium tracking-wide text-ink-text shadow-lg hover:bg-ink-surface transition-colors"
-            >
-              {activeTab === 'overview' ? 'Overview' : activeTab === 'lists' ? 'Lists' : 'Ebooks'}
-              <ChevronDown size={14} className={`transition-transform duration-200 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-            
-            {mobileMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setMobileMenuOpen(false)} />
-                <div className="absolute bottom-full mb-3 right-0 w-44 bg-ink-surface/95 backdrop-blur-xl border border-ink-border/60 rounded-2xl shadow-xl py-1 z-50 flex flex-col overflow-hidden animate-fade-in">
-                  <button
-                    onClick={() => { setActiveTab('overview'); setMobileMenuOpen(false); }}
-                    className={`text-left px-5 py-3 text-sm transition-colors ${activeTab === 'overview' ? 'text-ink-accent bg-ink-accent/10 font-medium' : 'text-ink-text hover:bg-ink-bg/80'}`}
-                  >
-                    Overview
-                  </button>
-                  <button
-                    onClick={() => { setActiveTab('lists'); setMobileMenuOpen(false); }}
-                    className={`text-left px-5 py-3 text-sm transition-colors ${activeTab === 'lists' ? 'text-ink-accent bg-ink-accent/10 font-medium' : 'text-ink-text hover:bg-ink-bg/80'}`}
-                  >
-                    Lists
-                  </button>
-                  <button
-                    onClick={() => { setActiveTab('all'); setMobileMenuOpen(false); }}
-                    className={`text-left px-5 py-3 text-sm transition-colors ${activeTab === 'all' ? 'text-ink-accent bg-ink-accent/10 font-medium' : 'text-ink-text hover:bg-ink-bg/80'}`}
-                  >
-                    Ebooks
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Theme Toggle Pill */}
-          <Tooltip text="Toggle theme">
-<button 
-            onClick={toggleTheme}
-            className="p-2.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-ink-text shadow-lg hover:bg-ink-surface transition-colors"
-          >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+      <header className="l-nav">
+        <Link to="/" className="l-mark" aria-label="lexiq, home"><span aria-hidden className="l-mark-icon" />lexiq</Link>
+        {!!books?.length && tabs('lib-tabs')}
+        <div className="lib-tools">
+          <button type="button" className="l-icon-btn" onClick={toggleTheme} aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Day' : 'Night'}>
+            {dark ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
           </button>
-</Tooltip>
-
-          {/* Backup Pill */}
-          <button
-            onClick={() => { setIsBackupOpen(true); setIsNavExpanded(false); setMobileMenuOpen(false); }}
-            aria-label="Backup and restore"
-            className="p-2.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-ink-text shadow-lg hover:bg-ink-surface transition-colors"
-          >
-            <DatabaseBackup size={18} />
+          <button type="button" className="l-icon-btn" onClick={() => setBackupOpen(true)} aria-label="Back up and restore" title="Back up and restore">
+            <DatabaseBackup size={18} strokeWidth={1.75} />
           </button>
-
-          {/* Add Book Pill */}
-          <button
-            onClick={handleButtonClick}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-ink-text text-ink-bg rounded-full shadow-lg hover:opacity-90 transition-opacity font-medium text-sm"
-          >
-            <Plus size={16} />
-            <span className="hidden sm:inline">Add book</span>
+          <button type="button" className="l-btn lib-add" onClick={pick} disabled={adding}>
+            <Plus size={18} strokeWidth={2} aria-hidden />{adding ? 'Adding…' : 'Add book'}
           </button>
-          
         </div>
+      </header>
 
-        {/* Hamburger Toggle Pill */}
-        <button
-          onClick={() => {
-            setIsNavExpanded(!isNavExpanded);
-            if (isNavExpanded) setMobileMenuOpen(false); // Close dropdown if open when collapsing nav
-          }}
-          className="p-3.5 bg-ink-surface/80 backdrop-blur-xl rounded-full border border-ink-border/50 text-ink-text shadow-lg hover:bg-ink-surface transition-colors z-[110]"
-        >
-          {isNavExpanded ? <X size={26} /> : <Menu size={26} />}
-        </button>
-      </div>
-
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileChange}
-        accept=".pdf,.epub"
-        className="hidden"
-      />
-
-      <section className="relative z-10 flex flex-col items-center justify-center pt-8 pb-16 px-6 text-center">
-        <h1 className="text-5xl md:text-6xl font-serif text-ink-text mb-4 tracking-tight drop-shadow-sm">{getGreeting()}</h1>
-        <p className="text-ink-text-muted text-base font-medium">Welcome back to your library. Dive right in.</p>
-      </section>
-
-      <main className="page-enter relative z-10 flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 pb-20 mt-0">
-        {isLoading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ink-text/50"></div>
-          </div>
-        ) : books.length === 0 ? (
-          <div className="max-w-xl mx-auto mt-20 text-center">
-            <h2 className="editorial-title text-2xl font-medium mb-3 text-ink-text">Your shelf is empty.</h2>
-            <p className="text-sm text-ink-text-muted mb-8">Drop in an EPUB or PDF to begin.</p>
-            <UploadDropzone onFileUpload={handleUpload} />
-            <button
-              onClick={() => setIsBackupOpen(true)}
-              className="mt-6 text-sm text-ink-text-muted hover:text-ink-text underline underline-offset-4 transition-colors"
-            >
-              Restore from a backup
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col animate-fade-in">
-            <BackupReminder
-              books={books}
-              refreshKey={backupCheckKey}
-              onBackup={() => setIsBackupOpen(true)}
-            />
-
-            {/* Tab Content */}
-            {activeTab === 'overview' && (
-              <TrackingOverview 
-                books={books} 
-                activity={activity} 
-                onRefreshBooks={loadBooks}
-                onStatusChange={handleStatusChange}
-              />
-            )}
-
-            {activeTab === 'lists' && (
-              <ReadingLists 
-                books={books}
-                onDelete={handleDelete}
-                onRename={handleRenameClick}
-                onStatusChange={handleStatusChange}
-              />
-            )}
-
-            {activeTab === 'all' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 md:gap-8 animate-fade-in pt-2">
-                {books.map(book => (
-                  <BookCard 
-                    key={book.id} 
-                    book={book} 
-                    onDelete={handleDelete} 
-                    onRename={handleRenameClick}
-                    onStatusChange={handleStatusChange}
-                  />
-                ))}
-              </div>
-            )}
-
-          </div>
+      <main>
+        {books?.length === 0 && (
+          <>
+            <section className="lib-empty">
+              <Sprite pose="sit" look={ON_PAGE.straw} height={160} seed={3} />
+              <h1>Your shelf is empty</h1>
+              <p>Open an EPUB or PDF to start reading. <span className="lib-drag-hint">You can also drop a file anywhere on this page.</span></p>
+              <button type="button" className="l-btn" onClick={pick} disabled={adding}>{adding ? 'Adding…' : 'Open a book'}</button>
+              <button type="button" className="lib-link" onClick={() => setBackupOpen(true)}>Restore a backup</button>
+            </section>
+            <section className="lib-free">
+              <h2>Or start with a classic</h2>
+              <p>Free to download as EPUBs from Project Gutenberg.</p>
+              <Shelf />
+            </section>
+          </>
         )}
+
+        {!!books?.length && view === 'overview' && (
+          <TrackingOverview books={books} activity={activity} actions={actions} dark={dark} notices={notices} onShowBooks={() => show('books')} />
+        )}
+        {!!books?.length && view === 'books' && (
+          <>
+            {notices}
+            <section className="lib-section">
+              <header className="lib-head"><div><h1>Books</h1><p>{plural(books.length, 'book')}</p></div></header>
+              <BookGrid books={books} actions={actions} />
+            </section>
+          </>
+        )}
+        {!!books?.length && view === 'lists' && <ReadingLists key={visit} books={books} actions={actions} />}
       </main>
 
-      <ConfirmDialog 
-        isOpen={bookToDelete !== null}
-        title="Delete Book"
-        message="Are you sure you want to delete this book? This action cannot be undone and will remove all associated highlights and notes."
-        confirmLabel="Delete"
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
+      {!!books?.length && tabs('lib-bar')}
 
-      <BackupDialog
-        isOpen={isBackupOpen}
-        onClose={() => { setIsBackupOpen(false); setBackupCheckKey(k => k + 1); }}
-        onRestored={loadBooks}
-      />
-
-      <RenameDialog
-        isOpen={bookToRename !== null}
-        initialValue={bookToRename?.name || ''}
-        onConfirm={handleRenameConfirm}
-        onCancel={handleRenameCancel}
-      />
+      {editing && (
+        <EditBookDialog
+          book={editing}
+          onCancel={() => setEditing(null)}
+          onSave={async (title, author) => {
+            await updateBookMetadataDetails(editing.id, title, author);
+            setEditing(null);
+            await load();
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete “${describeBook(deleting).title}”?`}
+          message="This removes the book with its highlights and notes. It can’t be undone."
+          confirmLabel="Delete book"
+          onCancel={() => setDeleting(null)}
+          onConfirm={async () => {
+            await deleteBook(deleting.id);
+            setDeleting(null);
+            await load();
+          }}
+        />
+      )}
+      {backupOpen && (
+        <BackupDialog
+          onRestored={load}
+          onClose={() => {
+            setBackupOpen(false);
+            setBackupChecks(k => k + 1);
+          }}
+        />
+      )}
+      {error && <p role="alert" className="l-toast" onClick={() => setError('')}>{error}</p>}
+      {dragging && <div className="l-drop"><p>Drop it to add it to your shelf</p></div>}
     </div>
   );
 }
