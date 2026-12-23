@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Open in bide",
+  "version": "1.0.0",
+  "description": "Right-click a link to an EPUB or PDF and read it in bide. The book goes straight into your own library.",
+  "icons": { "32": "icons/32.png", "192": "icons/192.png", "512": "icons/512.png" },
+  "permissions": ["contextMenus"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["__BIDE_URL__/open*"], "js": ["handoff.js"], "run_at": "document_start" }],
+  "web_accessible_resources": [{ "resources": ["book-file.js"], "matches": ["__BIDE_ORIGIN__/*"] }]
+}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from './icons';
+import './dialog.css';
 
 interface Props {
   title: string;
@@ -41,7 +42,7 @@ export function Dialog({ title, onClose, locked, children }: Props) {
         <h2 id={titleId}>{title}</h2>
         {children}
         <button type="button" className="lib-dialog-close" aria-label="Close" disabled={locked} onClick={onClose}>
-          <X size={20} strokeWidth={1.75} />
+          <X size={20} />
         </button>
       </div>
     </dialog>

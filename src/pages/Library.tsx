@@ -1,36 +1,42 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { DatabaseBackup, House, Library as Books, List, Moon, Plus, Sun } from 'lucide-react';
-import { describeBook, plural } from '../lib/books';
+import { Books, FolderSync, House, List, Moon, Notebook, Plus, Sun } from '../components/common/icons';
+import { describeBook, isSupportedBookFile } from '../lib/books';
+import { folderSync } from '../lib/folder';
+import type { ReadingLog } from '../lib/reading-log';
 import {
-  addOrFindBook, deleteBook, ensureCoverImage, getAllBookMetadata, getReadingActivity,
-  isSupportedBookFile, updateBookMetadataDetails, updateBookStatus,
+  addOrFindBook, deleteBook, getAllHighlights, getBooksWithCovers, getReadingActivity, getReadingLog,
+  exclusively, readMissingDetails, updateBookMetadataDetails, updateBookStatus,
 } from '../lib/storage';
-import type { BookMetadata } from '../lib/storage';
+import type { BookMetadata, Highlight } from '../lib/storage';
 import { useTheme } from '../components/ThemeProvider';
+import { IconButton } from '../components/common/IconButton';
+import { Tips } from '../components/common/Tips';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { ON_PAGE } from '../components/landing/cast';
 import { Shelf } from '../components/landing/Shelf';
 import { Sprite } from '../components/landing/Sprite';
-import { BackupDialog } from '../components/library/BackupDialog';
+import { AllBooks } from '../components/library/AllBooks';
+import { AllNotes } from '../components/library/AllNotes';
 import { BackupReminder } from '../components/library/BackupReminder';
-import { BookGrid } from '../components/library/BookCard';
 import type { BookActions } from '../components/library/BookMenu';
 import { EditBookDialog } from '../components/library/EditBookDialog';
 import { InstallBanner } from '../components/library/InstallBanner';
+import { Overview } from '../components/library/Overview';
 import { ReadingLists } from '../components/library/ReadingLists';
-import { TrackingOverview } from '../components/library/TrackingOverview';
-import '../lexiq.css';
+import { useFolderSync } from '../components/library/useFolderSync';
+import '../bide.css';
 import '../components/library/library.css';
 
+const BackupDialog = lazy(() => import('../components/library/BackupDialog').then(m => ({ default: m.BackupDialog })));
+
 const VIEWS = [
-  { id: 'overview', label: 'Overview', icon: House },
+  { id: 'overview', label: 'Home', icon: House },
   { id: 'books', label: 'Books', icon: Books },
   { id: 'lists', label: 'Lists', icon: List },
+  { id: 'notes', label: 'Notes', icon: Notebook },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
-
-const newestFirst = (books: BookMetadata[]) => [...books].sort((a, b) => b.addedAt - a.addedAt);
 
 export function Library() {
   const navigate = useNavigate();
@@ -47,7 +53,9 @@ export function Library() {
   };
 
   const [books, setBooks] = useState<BookMetadata[] | null>(null);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [activity, setActivity] = useState<Record<string, number>>({});
+  const [log, setLog] = useState<ReadingLog>({});
   const [editing, setEditing] = useState<BookMetadata | null>(null);
   const [deleting, setDeleting] = useState<BookMetadata | null>(null);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -58,17 +66,18 @@ export function Library() {
   const dragDepth = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const sync = useFolderSync();
+
   const load = async () => {
     try {
-      const [data, days] = await Promise.all([getAllBookMetadata(), getReadingActivity()]);
-      setBooks(newestFirst(data));
+      // In line behind whatever the reader is still saving.
+      const [data, days, words] = await exclusively(() => Promise.all([getBooksWithCovers(), getReadingActivity(), getReadingLog()]));
+      setHighlights(await getAllHighlights(data));
+      setBooks(data);
       setActivity(days);
-      // Books added by early versions may still be missing a cover.
-      let found = false;
-      for (const book of data.filter(b => !b.coverImage)) {
-        if (await ensureCoverImage(book.id)) found = true;
-      }
-      if (found) setBooks(newestFirst(await getAllBookMetadata()));
+      setLog(words);
+      // Books added by earlier versions may still be missing a title or a cover.
+      if (await readMissingDetails()) setBooks(await getBooksWithCovers());
     } catch (err) {
       console.error('Failed to load books:', err);
       setBooks(b => b ?? []);
@@ -78,16 +87,20 @@ export function Library() {
 
   useEffect(() => {
     void load();
+    // Whatever other devices have been up to.
+    const stop = folderSync.onChange(load);
+    void folderSync.run();
+    return stop;
   }, []);
 
   useEffect(() => {
-    document.title = `lexiq - ${VIEWS.find(v => v.id === view)!.label}`;
+    document.title = `bide - ${VIEWS.find(v => v.id === view)!.label}`;
   }, [view]);
 
   const addFiles = async (files: File[]) => {
     const supported = files.filter(isSupportedBookFile);
     if (!supported.length) {
-      if (files.length) setError('Lexiq opens EPUB and PDF files. Try another file.');
+      if (files.length) setError('Bide opens EPUB and PDF files. Try another file.');
       return;
     }
     setError('');
@@ -117,17 +130,33 @@ export function Library() {
   };
 
   const pick = () => fileInput.current?.click();
+  const alerts = (
+    <div className="lib-notices">
+      {sync.status === 'asleep' && (
+        <aside className="lib-notice">
+          <p><strong>Syncing is paused.</strong> Your browser wants you to allow the folder “{sync.folder}” again.</p>
+          <button type="button" className="l-btn-quiet" onClick={() => folderSync.wake()}>Allow</button>
+        </aside>
+      )}
+      {sync.status === 'trouble' && (
+        <aside className="lib-notice">
+          <p><strong>Syncing stopped.</strong> {sync.message}</p>
+          <button type="button" className="l-btn-quiet" onClick={() => setBackupOpen(true)}>Fix it</button>
+        </aside>
+      )}
+    </div>
+  );
   const notices = (
     <div className="lib-notices">
       <InstallBanner hasBooks={!!books?.length} />
-      <BackupReminder books={books ?? []} refreshKey={backupChecks} onBackup={() => setBackupOpen(true)} />
+      {sync.status === 'off' && <BackupReminder books={books ?? []} refreshKey={backupChecks} onBackup={() => setBackupOpen(true)} />}
     </div>
   );
   const tabs = (className: string) => (
     <nav aria-label="Library" className={className}>
       {VIEWS.map(({ id, label, icon: Icon }) => (
         <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => show(id)}>
-          <Icon size={22} strokeWidth={1.75} aria-hidden />
+          <Icon size={22} />
           {label}
         </button>
       ))}
@@ -136,7 +165,7 @@ export function Library() {
 
   return (
     <div
-      className="lexiq lib"
+      className="bide lib"
       onDragEnter={e => {
         if (!e.dataTransfer.types.includes('Files')) return;
         dragDepth.current += 1;
@@ -167,17 +196,13 @@ export function Library() {
       />
 
       <header className="l-nav">
-        <Link to="/" className="l-mark" aria-label="lexiq, home"><span aria-hidden className="l-mark-icon" />lexiq</Link>
+        <Link to="/" className="l-mark" aria-label="bide, home"><span aria-hidden className="l-mark-icon" />bide</Link>
         {!!books?.length && tabs('lib-tabs')}
         <div className="lib-tools">
-          <button type="button" className="l-icon-btn" onClick={toggleTheme} aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Day' : 'Night'}>
-            {dark ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
-          </button>
-          <button type="button" className="l-icon-btn" onClick={() => setBackupOpen(true)} aria-label="Back up and restore" title="Back up and restore">
-            <DatabaseBackup size={18} strokeWidth={1.75} />
-          </button>
+          <IconButton label={dark ? 'Switch to day' : 'Switch to night'} icon={dark ? Sun : Moon} className="l-icon-btn" onClick={toggleTheme} />
+          <IconButton label="Backup and sync" icon={FolderSync} className="l-icon-btn" onClick={() => setBackupOpen(true)} />
           <button type="button" className="l-btn lib-add" onClick={pick} disabled={adding}>
-            <Plus size={18} strokeWidth={2} aria-hidden />{adding ? 'Adding…' : 'Add book'}
+            <Plus size={18} />{adding ? 'Adding…' : 'Add book'}
           </button>
         </div>
       </header>
@@ -190,7 +215,7 @@ export function Library() {
               <h1>Your shelf is empty</h1>
               <p>Open an EPUB or PDF to start reading. <span className="lib-drag-hint">You can also drop a file anywhere on this page.</span></p>
               <button type="button" className="l-btn" onClick={pick} disabled={adding}>{adding ? 'Adding…' : 'Open a book'}</button>
-              <button type="button" className="lib-link" onClick={() => setBackupOpen(true)}>Restore a backup</button>
+              <button type="button" className="lib-link" onClick={() => setBackupOpen(true)}>Sync or restore a library</button>
             </section>
             <section className="lib-free">
               <h2>Or start with a classic</h2>
@@ -201,18 +226,11 @@ export function Library() {
         )}
 
         {!!books?.length && view === 'overview' && (
-          <TrackingOverview books={books} activity={activity} actions={actions} dark={dark} notices={notices} onShowBooks={() => show('books')} />
+          <Overview books={books} highlights={highlights} activity={activity} log={log} actions={actions} dark={dark} alerts={alerts} notices={notices} onShowBooks={() => show('books')} />
         )}
-        {!!books?.length && view === 'books' && (
-          <>
-            {notices}
-            <section className="lib-section">
-              <header className="lib-head"><div><h1>Books</h1><p>{plural(books.length, 'book')}</p></div></header>
-              <BookGrid books={books} actions={actions} />
-            </section>
-          </>
-        )}
+        {!!books?.length && view === 'books' && <AllBooks books={books} actions={actions} />}
         {!!books?.length && view === 'lists' && <ReadingLists key={visit} books={books} actions={actions} />}
+        {!!books?.length && view === 'notes' && <AllNotes books={books} highlights={highlights} onChange={load} />}
       </main>
 
       {!!books?.length && tabs('lib-bar')}
@@ -242,15 +260,18 @@ export function Library() {
         />
       )}
       {backupOpen && (
-        <BackupDialog
-          onRestored={load}
-          onClose={() => {
-            setBackupOpen(false);
-            setBackupChecks(k => k + 1);
-          }}
-        />
+        <Suspense fallback={null}>
+          <BackupDialog
+            onRestored={load}
+            onClose={() => {
+              setBackupOpen(false);
+              setBackupChecks(k => k + 1);
+            }}
+          />
+        </Suspense>
       )}
       {error && <p role="alert" className="l-toast" onClick={() => setError('')}>{error}</p>}
+      <Tips />
       {dragging && <div className="l-drop"><p>Drop it to add it to your shelf</p></div>}
     </div>
   );

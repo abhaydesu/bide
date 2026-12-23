@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../common/icons';
 import type { BookMetadata } from '../../lib/storage';
 import { getBackupSnoozedUntil, getLastBackupAt, snoozeBackupReminder } from '../../lib/storage';
 
@@ -50,7 +50,7 @@ export function BackupReminder({ books, refreshKey, onBackup }: BackupReminderPr
     <aside className="lib-notice">
       <p><strong>{text}</strong> Your books and notes live only in this browser.</p>
       <button type="button" className="l-btn-quiet" onClick={onBackup}>Back up</button>
-      <button type="button" className="lib-notice-close" onClick={dismiss} aria-label="Remind me later"><X size={18} strokeWidth={1.75} /></button>
+      <button type="button" className="lib-notice-close" onClick={dismiss} aria-label="Remind me later"><X size={18} /></button>
     </aside>
   );
 }

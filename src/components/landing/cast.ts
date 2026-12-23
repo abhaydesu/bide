@@ -58,3 +58,10 @@ export const SAILS: Look[] = [
   { top: '#e5674c', bottom: '#263a6e', hair: '#3b2a22', skin: '' },
   { top: '#f2cf7c', bottom: '#2f5a55', hair: '#3b2a22', skin: '' },
 ];
+
+/** Gulls, in the whites, grays and blues Monet mixed for these clouds and cliffs. */
+export const FEATHERS: Look[] = [
+  { top: '#f1e9dc', bottom: '#94a3b8', hair: '#4a5670', skin: '' },
+  { top: '#e6ddd2', bottom: '#8393ab', hair: '#434f69', skin: '' },
+  { top: '#5f6b80', bottom: '#49566f', hair: '#353f55', skin: '' },
+];

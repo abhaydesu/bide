@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Moon, Sun } from 'lucide-react';
-import { REPO } from '../home/nav';
+import { Moon, Sun } from '../common/icons';
+import { REPO } from './repo';
 import { InstallButton } from './InstallButton';
 
 interface Props {
@@ -14,11 +14,11 @@ export function Footer({ night, onToggleTheme, onOpenBook }: Props) {
     <footer className="l-foot">
       <div className="l-foot-main">
         <div className="l-foot-about">
-          <p className="l-mark"><span aria-hidden className="l-mark-icon" />lexiq</p>
+          <p className="l-mark"><span aria-hidden className="l-mark-icon" />bide</p>
           <p>A free, open-source reader for EPUB and PDF. Your books stay on your device.</p>
           <div role="group" aria-label="Time of day" className="l-foot-time">
-            <button type="button" aria-pressed={!night} onClick={() => night && onToggleTheme()}><Sun size={16} strokeWidth={1.75} aria-hidden />Day</button>
-            <button type="button" aria-pressed={night} onClick={() => !night && onToggleTheme()}><Moon size={16} strokeWidth={1.75} aria-hidden />Night</button>
+            <button type="button" aria-pressed={!night} onClick={() => night && onToggleTheme()}><Sun size={16} />Day</button>
+            <button type="button" aria-pressed={night} onClick={() => !night && onToggleTheme()}><Moon size={16} />Night</button>
           </div>
         </div>
         <nav aria-label="Footer">

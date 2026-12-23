@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+extension/dist
+extension/bide-extension.zip
+test-results
+playwright-report

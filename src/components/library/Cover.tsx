@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describeBook } from '../../lib/books';
 import type { BookMetadata } from '../../lib/storage';
 
@@ -61,10 +61,12 @@ function hash(text: string) {
 
 /** A book's own cover, or a drawn one that always comes out the same for that book. */
 export function Cover({ book, className = '' }: { book: BookMetadata; className?: string }) {
+  // Covers come in all shapes. Knowing this one's means it never has to be cropped.
+  const [shape, setShape] = useState(2 / 3);
   if (book.coverImage) {
     return (
-      <span className={`lib-cover ${className}`}>
-        <img src={book.coverImage} alt="" />
+      <span className={`lib-cover ${className}`} style={{ ['--shape' as string]: shape }}>
+        <img src={book.coverImage} alt="" decoding="async" onLoad={e => setShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} />
       </span>
     );
   }

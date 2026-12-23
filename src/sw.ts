@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { CacheFirst, StaleWhileRevalidate } from 'workbox-strategies';
+import { CacheFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { INCOMING_CACHE } from './lib/pwa-constants';
 
@@ -52,23 +52,15 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')));
 registerRoute(
   ({ request, url }) => request.destination === 'image' && url.origin === self.location.origin,
   new CacheFirst({
-    cacheName: 'lexiq-images',
+    cacheName: 'bide-images',
     plugins: [new ExpirationPlugin({ maxEntries: 40 })],
   }),
 );
 
-// Google Fonts (Lora, used in the reader).
-registerRoute(
-  ({ url }) => url.origin === 'https://fonts.googleapis.com',
-  new StaleWhileRevalidate({ cacheName: 'google-fonts-stylesheets' }),
-);
-registerRoute(
-  ({ url }) => url.origin === 'https://fonts.gstatic.com',
-  new CacheFirst({
-    cacheName: 'google-fonts-webfonts',
-    plugins: [new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 })],
-  }),
-);
+// Earlier versions used Google Fonts. Nothing asks for them anymore.
+self.addEventListener('activate', event => {
+  event.waitUntil(Promise.all(['google-fonts-stylesheets', 'google-fonts-webfonts'].map(name => caches.delete(name))));
+});
 
 // The page asks us to activate when the user accepts the update toast.
 self.addEventListener('message', (event) => {

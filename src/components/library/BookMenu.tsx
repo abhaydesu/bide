@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Ellipsis } from 'lucide-react';
+import { BookCheck, Bookmark, BookOpen, BookX, Check, Ellipsis, Pen, Trash, type Icon } from '../common/icons';
 import { describeBook, STATUSES } from '../../lib/books';
 import type { BookMetadata, BookStatus } from '../../lib/storage';
 
@@ -9,6 +9,9 @@ export interface BookActions {
   onDelete: (book: BookMetadata) => void;
   onStatus: (book: BookMetadata, status: BookStatus) => void;
 }
+
+const STATUS_ICONS: Record<BookStatus, Icon> = { reading: BookOpen, 'want-to-read': Bookmark, finished: BookCheck, abandoned: BookX };
+const ICON = { size: 18 };
 
 export function BookMenu({ book, actions }: { book: BookMetadata; actions: BookActions }) {
   const [open, setOpen] = useState(false);
@@ -49,19 +52,23 @@ export function BookMenu({ book, actions }: { book: BookMetadata; actions: BookA
       }}
     >
       <button ref={button} type="button" className="lib-menu-btn" aria-label={`Options for ${describeBook(book).title}`} aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <Ellipsis size={20} strokeWidth={1.75} />
+        <Ellipsis size={20} />
       </button>
       {open && (
         <div className="lib-menu-list">
-          {STATUSES.map(s => (
-            <button key={s.value} type="button" aria-pressed={s.value === status} onClick={run(() => actions.onStatus(book, s.value))}>
-              {s.label}
-              {s.value === status && <Check size={16} aria-hidden />}
-            </button>
-          ))}
+          {STATUSES.map(({ value, label }) => {
+            const Icon = STATUS_ICONS[value];
+            return (
+              <button key={value} type="button" aria-pressed={value === status} onClick={run(() => actions.onStatus(book, value))}>
+                <Icon {...ICON} />
+                {label}
+                {value === status && <Check size={16} />}
+              </button>
+            );
+          })}
           <hr />
-          <button type="button" onClick={run(() => actions.onEdit(book))}>Edit title and author</button>
-          <button type="button" className="lib-menu-danger" onClick={run(() => actions.onDelete(book))}>Delete</button>
+          <button type="button" onClick={run(() => actions.onEdit(book))}><Pen {...ICON} />Edit title and author</button>
+          <button type="button" className="lib-menu-danger" onClick={run(() => actions.onDelete(book))}><Trash {...ICON} />Delete</button>
         </div>
       )}
     </div>

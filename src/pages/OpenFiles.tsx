@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { addOrFindBook, isSupportedBookFile } from '../lib/storage';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { isSupportedBookFile } from '../lib/books';
+import { addOrFindBook } from '../lib/storage';
 import { INCOMING_CACHE } from '../lib/pwa-constants';
+import '../bide.css';
 
 /** File System Access "launch queue" (Chromium, installed app opened via a file). */
 interface LaunchParams {
@@ -30,9 +32,25 @@ async function takeSharedFiles(): Promise<File[]> {
   return files;
 }
 
+/** The book our own browser extension fetched (see extension/). Resolves with nothing if it never comes. */
+function takeExtensionBook(signal: AbortSignal): Promise<File[]> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve([]), 20_000);
+    const ask = () => window.postMessage({ type: 'bide:ready' }, location.origin);
+    window.addEventListener('message', event => {
+      if (event.source !== window || event.origin !== location.origin) return;
+      if (event.data?.type === 'bide:hello') ask();
+      if (event.data?.type !== 'bide:book' || !(event.data.buffer instanceof ArrayBuffer)) return;
+      clearTimeout(timer);
+      resolve([new File([event.data.buffer], String(event.data.name), { type: String(event.data.mime) })]);
+    }, { signal });
+    ask();
+  });
+}
+
 /**
- * Landing route for books arriving from outside: "Open with lexiq" on desktop
- * and "Share → lexiq" on Android. Imports them and opens the reader.
+ * Landing route for books arriving from outside: "Open with bide" on desktop
+ * "Share → bide" on Android, and the browser extension. Imports them and opens the reader.
  */
 export function OpenFiles() {
   const navigate = useNavigate();
@@ -41,7 +59,7 @@ export function OpenFiles() {
   const handled = useRef(false);
 
   useEffect(() => {
-    document.title = 'lexiq';
+    document.title = 'bide';
 
     const importFiles = async (files: File[]) => {
       if (handled.current) return;
@@ -49,7 +67,7 @@ export function OpenFiles() {
 
       const books = files.filter(isSupportedBookFile);
       if (books.length === 0) {
-        setError(files.length ? 'lexiq can open EPUB and PDF files.' : null);
+        setError(files.length ? 'Bide opens EPUB and PDF files. Try another file.' : null);
         if (!files.length) navigate('/library', { replace: true });
         return;
       }
@@ -59,13 +77,25 @@ export function OpenFiles() {
         navigate(added.length === 1 ? `/read/${added[0].id}` : '/library', { replace: true });
       } catch (err) {
         console.error('Failed to import opened files:', err);
-        setError('Something went wrong while adding this book.');
+        setError('The book couldn’t be added. Check the file isn’t damaged and try again.');
       }
     };
 
     if (params.get('source') === 'share') {
       takeSharedFiles().then(importFiles).catch(() => importFiles([]));
       return;
+    }
+
+    if (params.get('source') === 'extension') {
+      if (params.has('failed')) {
+        setError('The link didn’t lead to an EPUB or PDF. Some sites want you to sign in first. Download the book there, then open the file here.');
+        return;
+      }
+      const listening = new AbortController();
+      void takeExtensionBook(listening.signal).then(files => {
+        if (!listening.signal.aborted) void importFiles(files);
+      });
+      return () => listening.abort();
     }
 
     if (window.launchQueue) {
@@ -78,24 +108,14 @@ export function OpenFiles() {
     return () => clearTimeout(fallback);
   }, [navigate, params]);
 
-  return (
-    <div className="flex flex-col items-center justify-center h-screen bg-ink-bg text-ink-text gap-4 px-6 text-center">
-      {error ? (
-        <>
-          <p className="text-ink-text-muted">{error}</p>
-          <button
-            onClick={() => navigate('/library', { replace: true })}
-            className="px-6 py-3 bg-ink-surface hover:bg-ink-border/50 border border-ink-border text-xs uppercase tracking-wider font-semibold rounded-lg transition-colors"
-          >
-            Go to library
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ink-text/50" />
-          <p className="text-sm text-ink-text-muted">Adding to your library…</p>
-        </>
-      )}
-    </div>
-  );
+  if (error) {
+    return (
+      <main className="bide l-message">
+        <h1>That didn’t open</h1>
+        <p>{error}</p>
+        <Link to="/library" className="l-btn">Go to library</Link>
+      </main>
+    );
+  }
+  return <main className="bide l-message"><p role="status">Adding to your library…</p></main>;
 }

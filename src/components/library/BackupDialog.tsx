@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArchiveRestore, FileJson, HardDriveDownload, Loader2 } from 'lucide-react';
+import { Archive, Drive, Loader } from '../common/icons';
 import {
   BackupError,
   backupFileName,
   createFullBackup,
-  createNotesExport,
   downloadBlob,
   restoreBackup,
 } from '../../lib/backup';
@@ -12,6 +11,8 @@ import type { RestoreSummary } from '../../lib/backup';
 import { plural } from '../../lib/books';
 import { getLastBackupAt } from '../../lib/storage';
 import { Dialog } from '../common/Dialog';
+import { FolderSyncOption } from './FolderSyncOption';
+import { useFolderSync } from './useFolderSync';
 
 interface BackupDialogProps {
   onClose: () => void;
@@ -19,7 +20,7 @@ interface BackupDialogProps {
   onRestored: () => void;
 }
 
-type Busy = 'full' | 'notes' | 'restore' | null;
+type Busy = 'full' | 'restore' | null;
 
 function formatLastBackup(ts: number | null): string {
   if (!ts) return 'You haven’t made a backup yet.';
@@ -42,6 +43,7 @@ function describeRestore(s: RestoreSummary): string {
 }
 
 export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
+  const synced = useFolderSync().status !== 'off';
   const [busy, setBusy] = useState<Busy>(null);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -73,11 +75,6 @@ export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
     setMessage({ tone: 'ok', text: 'Backup downloaded. Keep it somewhere safe, like a cloud drive.' });
   });
 
-  const handleNotesExport = () => run('notes', async () => {
-    downloadBlob(await createNotesExport(), backupFileName('notes'));
-    setMessage({ tone: 'ok', text: 'Notes exported.' });
-  });
-
   const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // allow picking the same file again
@@ -89,26 +86,24 @@ export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
     });
   };
 
-  const icon = (kind: Busy, Icon: typeof HardDriveDownload) =>
-    busy === kind ? <Loader2 size={20} strokeWidth={1.75} className="animate-spin" /> : <Icon size={20} strokeWidth={1.75} />;
+  const icon = (kind: Busy, Icon: typeof Drive) =>
+    busy === kind ? <Loader size={20} className="animate-spin" /> : <Icon size={20} />;
 
   return (
-    <Dialog title="Back up and restore" onClose={onClose} locked={!!busy}>
+    <Dialog title="Backup and sync" onClose={onClose} locked={!!busy}>
       <p>
-        Your library lives only in this browser. Save a copy now and then, so clearing site data or changing devices never
-        costs you a book. {formatLastBackup(lastBackupAt)}
+        {synced
+          ? 'Your library lives in this browser and in the folder below, so your other computers can have it too.'
+          : `Your library lives in this browser and nowhere else. Keep a copy, so clearing its data or changing computers never costs you a book. ${formatLastBackup(lastBackupAt)}`}
       </p>
       <div className="lib-options">
+        <FolderSyncOption />
         <button type="button" onClick={handleFullBackup} disabled={!!busy}>
-          {icon('full', HardDriveDownload)}
-          <span><strong>Back up everything</strong>Books, notes, lists, progress and settings in one .zip</span>
-        </button>
-        <button type="button" onClick={handleNotesExport} disabled={!!busy}>
-          {icon('notes', FileJson)}
-          <span><strong>Save notes only</strong>Highlights, notes and progress in a small .json</span>
+          {icon('full', Drive)}
+          <span><strong>Back up everything</strong>Books, notes, lists, places and settings in one file</span>
         </button>
         <button type="button" onClick={() => restoreInputRef.current?.click()} disabled={!!busy}>
-          {icon('restore', ArchiveRestore)}
+          {icon('restore', Archive)}
           <span><strong>Restore a backup</strong>Adds to your library without deleting anything</span>
         </button>
       </div>

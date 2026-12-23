@@ -1,0 +1,13 @@
+/* A highlight with its note, in the reader and in the library. */
+.rdr-quote { display: block; width: 100%; font-family: Literata, Georgia, serif; font-size: 16px; line-height: 1.6; text-align: left; overflow-wrap: anywhere; }
+.rdr-quote span { padding: 1px 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; border-radius: 2px; background: color-mix(in srgb, var(--mark) 45%, transparent); }
+.rdr-note { margin-top: 10px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rdr-notes-actions { display: flex; gap: 2px; margin: 6px 0 0 -9px; color: var(--l-muted); }
+.rdr-notes-actions button { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; transition: background-color 150ms, color 150ms; }
+.rdr-notes-actions button:hover { background: var(--l-soft); color: var(--l-ink); }
+@media (pointer: coarse) { .rdr-notes-actions { margin-left: -13px; } .rdr-notes-actions button { width: 44px; height: 44px; } }
+.rdr-note-form textarea { display: block; width: 100%; margin-top: 10px; padding: 11px 13px; border-radius: 10px; background: var(--l-soft); font-size: 16px; line-height: 1.45; resize: vertical; field-sizing: content; min-height: 84px; max-height: 40vh; }
+.rdr-note-form textarea::placeholder { color: var(--l-muted); }
+.rdr-note-form div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.rdr-note-form :is(.l-btn, .l-btn-quiet) { height: 40px; padding: 0 15px; font-size: 15px; }
+.rdr-notes h3 { font-size: 14px; font-weight: 500; color: var(--l-muted); }

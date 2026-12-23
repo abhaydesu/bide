@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, ListPlus, Plus, Trash } from '../common/icons';
+import { IconButton } from '../common/IconButton';
 import { describeBook, plural, STATUSES } from '../../lib/books';
 import type { BookMetadata, CustomList } from '../../lib/storage';
 import { createCustomList, deleteCustomList, getCustomLists, updateCustomListBooks } from '../../lib/storage';
@@ -30,7 +31,7 @@ export function ReadingLists({ books, actions }: { books: BookMetadata[]; action
   if (open) {
     return (
       <section className="lib-section">
-        <button type="button" className="lib-link lib-back" onClick={() => setOpenId(null)}><ArrowLeft size={18} strokeWidth={1.75} aria-hidden />All lists</button>
+        <button type="button" className="lib-link lib-back" onClick={() => setOpenId(null)}><ArrowLeft size={18} />All lists</button>
         <header className="lib-head">
           <div>
             <h1>{open.name}</h1>
@@ -38,8 +39,8 @@ export function ReadingLists({ books, actions }: { books: BookMetadata[]; action
           </div>
           {open.custom && (
             <div className="lib-head-actions">
-              <button type="button" className="l-btn-quiet" onClick={() => setDialog('choose')}>Choose books</button>
-              <button type="button" className="l-btn-quiet" onClick={() => setDialog('delete')}>Delete list</button>
+              <button type="button" className="l-btn-quiet" onClick={() => setDialog('choose')}><ListPlus size={18} />Choose books</button>
+              <IconButton label="Delete list" icon={Trash} className="l-btn-quiet" onClick={() => setDialog('delete')} />
             </div>
           )}
         </header>
@@ -85,7 +86,7 @@ export function ReadingLists({ books, actions }: { books: BookMetadata[]; action
       <div className="lib-lists">
         {lists.map((l, i) => <ListCard key={l.id} title={l.name} books={l.books} tint={TINTS[i % TINTS.length]} onClick={() => setOpenId(l.id)} />)}
         <button type="button" className="lib-list lib-list-new" onClick={() => setDialog('create')}>
-          <Plus size={24} strokeWidth={1.75} aria-hidden />
+          <Plus size={24} />
           <strong>New list</strong>
         </button>
       </div>

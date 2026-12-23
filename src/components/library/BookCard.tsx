@@ -4,7 +4,7 @@ import type { BookMetadata } from '../../lib/storage';
 import { BookMenu, type BookActions } from './BookMenu';
 import { Cover } from './Cover';
 
-export function BookCard({ book, actions }: { book: BookMetadata; actions: BookActions }) {
+function BookCard({ book, actions }: { book: BookMetadata; actions: BookActions }) {
   const { title, author } = describeBook(book);
   const progress = Math.round(book.progress ?? 0);
   const reading = book.status === 'reading';

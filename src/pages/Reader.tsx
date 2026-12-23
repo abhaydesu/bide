@@ -1,186 +1,47 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getBookById, getHighlights, getReadingPosition } from '../lib/storage';
 import type { Book, Highlight, ReadingPosition } from '../lib/storage';
-import { PdfReader } from '../components/PdfReader';
-import { EpubReader } from '../components/EpubReader';
+import { Reader } from '../reader/Reader';
+import '../bide.css';
 
-import type { ReaderTheme, CustomColors } from '../lib/theme';
-import { getCustomColors, saveCustomColors } from '../lib/theme';
+type State =
+  | { status: 'loading' }
+  | { status: 'missing' }
+  | { status: 'ready'; book: Book; highlights: Highlight[]; position: ReadingPosition | null };
 
-export function Reader() {
-  const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  
-  const [book, setBook] = useState<Book | null>(null);
-  const [initialHighlights, setInitialHighlights] = useState<Highlight[]>([]);
-  const [initialPosition, setInitialPosition] = useState<ReadingPosition | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Initialize theme from localStorage or default to 'ink'
-  const [theme, setTheme] = useState<ReaderTheme>(() => {
-    const savedTheme = localStorage.getItem('lexiq-theme');
-    return (savedTheme as ReaderTheme) || 'ink';
-  });
-
-  const [customColors, setCustomColors] = useState<CustomColors>(() => getCustomColors());
-
-  const changeTheme = (newTheme: ReaderTheme) => {
-    setTheme(newTheme);
-    localStorage.setItem('lexiq-theme', newTheme);
-  };
-
-  const handleCustomColorsChange = (colors: CustomColors) => {
-    saveCustomColors(colors);
-    setCustomColors(colors);
-  };
+/** Finds the book in the address and hands it to the reader. */
+export function ReaderPage() {
+  const { id = '' } = useParams<{ id: string }>();
+  const [params] = useSearchParams();
+  const [state, setState] = useState<State>({ status: 'loading' });
 
   useEffect(() => {
-    const isMobileDevice = /Mobi|Android|iPhone/i.test(navigator.userAgent) || window.innerWidth < 640;
-    if (!isMobileDevice) return;
-
-    const enterFS = async () => {
-      try {
-        const docEl = document.documentElement;
-        if (docEl.requestFullscreen) {
-          if (!document.fullscreenElement) {
-            await docEl.requestFullscreen();
-          }
-        } else if ((docEl as any).webkitRequestFullscreen) {
-          if (!(document as any).webkitFullscreenElement) {
-            await (docEl as any).webkitRequestFullscreen();
-          }
-        }
-      } catch (err) {
-        console.warn("Fullscreen request failed (requires direct user gesture):", err);
-      }
-    };
-
-    // Try immediately
-    enterFS();
-    
-    // Fallback: try on first user interaction
-    const handleFirstTouch = () => {
-      enterFS();
-      document.removeEventListener('touchstart', handleFirstTouch);
-      document.removeEventListener('click', handleFirstTouch);
-    };
-
-    document.addEventListener('touchstart', handleFirstTouch);
-    document.addEventListener('click', handleFirstTouch);
-
-    return () => {
-      document.removeEventListener('touchstart', handleFirstTouch);
-      document.removeEventListener('click', handleFirstTouch);
-      // Clean up and exit fullscreen
-      if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
-        try {
-          if (document.exitFullscreen) {
-            document.exitFullscreen();
-          } else if ((document as any).webkitExitFullscreen) {
-            (document as any).webkitExitFullscreen();
-          }
-        } catch (_) {}
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!id) {
-      navigate('/library');
-      return;
-    }
-
-    const loadBook = async () => {
-      try {
-        const [data, highlights, position] = await Promise.all([
-          getBookById(id),
-          getHighlights(id),
-          getReadingPosition(id),
-        ]);
-        if (data) {
-          setInitialHighlights(highlights);
-          setInitialPosition(position);
-          setBook(data);
-        } else {
-          setError('Book not found or could not be loaded.');
-        }
-      } catch (err) {
-        console.error(err);
-        setError('An error occurred while loading the book.');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadBook();
-  }, [id, navigate]);
-
-  useEffect(() => {
-    if (book) {
-      document.title = `lexiq - ${book.name}`;
-    } else {
-      document.title = 'lexiq';
-    }
-  }, [book]);
-
-  const handleClose = () => {
-    navigate('/library');
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-screen bg-ink-bg">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-ink-accent"></div>
-      </div>
+    let current = true;
+    setState({ status: 'loading' });
+    Promise.all([getBookById(id), getHighlights(id), getReadingPosition(id)]).then(
+      ([book, highlights, position]) => {
+        if (current) setState(book ? { status: 'ready', book, highlights, position } : { status: 'missing' });
+      },
+      err => {
+        console.error('Couldn’t load the book:', err);
+        if (current) setState({ status: 'missing' });
+      },
     );
-  }
+    return () => { current = false; };
+  }, [id]);
 
-  if (error || !book) {
-    return (
-      <div className="flex flex-col items-center justify-center h-screen bg-ink-bg text-ink-text">
-        <p className="text-red-400 text-xl mb-4 font-serif">{error || 'Unknown error'}</p>
-        <button 
-          onClick={handleClose}
-          className="px-6 py-3 bg-ink-surface hover:bg-ink-border/50 border border-ink-border text-xs uppercase tracking-wider font-semibold rounded-lg transition-colors"
-        >
-          Return to Library
-        </button>
-      </div>
-    );
+  if (state.status === 'ready') {
+    const { book, highlights, position } = state;
+    const note = highlights.find(h => h.id === params.get('note'));
+    return <Reader key={id} book={book} highlights={highlights} position={position} visit={note && (note.pdf?.[0].page ?? note.cfi_range)} />;
   }
-
-  if (book.type === 'pdf') {
-    return (
-      <PdfReader 
-        file={book.file} 
-        bookId={id!} 
-        initialPage={typeof initialPosition === 'number' ? initialPosition : 1}
-        onClose={handleClose} 
-        theme={theme} 
-        customColors={customColors}
-        onThemeChange={changeTheme} 
-        onCustomColorsChange={handleCustomColorsChange}
-      />
-    );
-  }
-
-  if (book.type === 'epub') {
-    return (
-      <EpubReader 
-        file={book.file} 
-        bookId={id!} 
-        initialLocation={typeof initialPosition === 'string' ? initialPosition : 0}
-        initialHighlights={initialHighlights}
-        onClose={handleClose} 
-        theme={theme} 
-        customColors={customColors}
-        onThemeChange={changeTheme} 
-        onCustomColorsChange={handleCustomColorsChange}
-      />
-    );
-  }
-
-  return null;
+  if (state.status === 'loading') return <div className="bide" />;
+  return (
+    <div className="bide l-message">
+      <h1>That book isn’t here</h1>
+      <p>It may have been deleted, or added in a different browser. Books stay on the device you added them to.</p>
+      <Link to="/library" className="l-btn">Back to library</Link>
+    </div>
+  );
 }

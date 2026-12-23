@@ -1,0 +1,19 @@
+/* The quote card dialog. */
+.lib-dialog:has(.rdr-card) { width: min(720px, calc(100vw - 32px)); }
+.rdr-card { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 28px; margin-top: 22px; }
+.rdr-card canvas { width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--l-edge); }
+.rdr-card-side { display: flex; flex-direction: column; gap: 8px; }
+.rdr-card-actions { display: flex; gap: 8px; }
+.rdr-card-actions button { justify-content: center; height: 46px; }
+.rdr-card-actions .l-btn { flex: 1; padding: 0 12px; }
+.rdr-card-actions .l-btn-quiet { width: 46px; padding: 0; }
+.rdr-card-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.rdr-card-styles button { aspect-ratio: 1.25; border-radius: 9px; background-size: cover; background-position: 60% 70%; }
+.rdr-card-styles button[aria-pressed='true'] { outline: 2px solid var(--l-ink); outline-offset: 2px; }
+.rdr-card-styles button[data-style='night'] { background-blend-mode: multiply; background-color: #4a5c94; }
+
+@media (max-width: 760px) {
+  .rdr-card { grid-template-columns: 1fr; }
+  .rdr-card canvas { max-width: 300px; margin-inline: auto; }
+  .rdr-card-styles { grid-template-columns: repeat(4, 1fr); }
+}

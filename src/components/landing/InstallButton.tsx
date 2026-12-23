@@ -11,7 +11,7 @@ export function InstallButton({ className = '' }: { className?: string }) {
 
   const install = async () => {
     if (canPrompt) {
-      setHint((await promptInstall()) ? 'Installed. Look for lexiq with your other apps.' : '');
+      setHint((await promptInstall()) ? 'Installed. Look for bide with your other apps.' : '');
     } else if (isIOS()) {
       setHint('In Safari, tap Share, then Add to Home Screen.');
     } else {
@@ -21,7 +21,7 @@ export function InstallButton({ className = '' }: { className?: string }) {
 
   return (
     <>
-      <button type="button" onClick={install} className={className}>Install lexiq</button>
+      <button type="button" onClick={install} className={className}>Install bide</button>
       <p role="status" className="l-hint">{hint}</p>
     </>
   );

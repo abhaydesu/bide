@@ -1,0 +1,11 @@
+.bars { --bar: #d9634a; --bar-rest: #e9a08d; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+.dark .bars { --bar: #e4775f; --bar-rest: #9a564e; }
+.bars li { display: flex; flex-direction: column; }
+.bars div { flex: 1; display: flex; justify-content: center; align-items: flex-end; min-height: var(--bars, 150px); }
+.bars div > span { width: min(44px, 62%); min-height: 5px; border-radius: 5px 5px 2px 2px; background: var(--bar-rest); }
+.bars [data-strong] div > span { background: var(--bar); }
+.bars small { display: block; margin-top: 8px; font-size: 13px; text-align: center; color: var(--l-muted); white-space: nowrap; }
+.bars [data-strong] small { color: var(--l-ink); }
+.bars[data-thin] div > span { width: calc(100% - 4px); background: var(--bar); }
+.bars[data-thin] small { height: 20px; overflow: visible; font-size: 14px; text-align: left; }
+.bars div > span[data-none] { min-height: 4px; border-radius: 2px; background: var(--l-edge); }

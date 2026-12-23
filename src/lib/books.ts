@@ -29,3 +29,9 @@ export function timeAgo(timestamp: number): string {
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export function isSupportedBookFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith('.epub') || name.endsWith('.pdf') ||
+    file.type === 'application/epub+zip' || file.type === 'application/pdf';
+}

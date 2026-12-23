@@ -1,0 +1,13 @@
+/* A year of reading, painted as a field of poppies. */
+.meadow { margin-top: 28px; }
+.meadow-field { position: relative; height: 190px; margin: 0 var(--side, 0px); touch-action: pan-y; }
+.meadow-canvas { display: block; width: 100%; height: 100%; }
+.dark .meadow-canvas { filter: brightness(0.9) saturate(0.94); }
+.meadow-day { position: absolute; z-index: 2; top: -34px; padding: 6px 12px; border-radius: 9px; background: var(--l-btn); color: var(--l-on-btn); font-size: 14px; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.meadow-day strong { margin-right: 8px; font-weight: 500; }
+.meadow-months { display: grid; grid-template-columns: repeat(12, 1fr); padding: 12px var(--side, 0px) 0; font-size: 14px; color: var(--l-muted); }
+
+@media (max-width: 760px) {
+  .meadow-field { height: 150px; }
+  .meadow-months { padding-top: 10px; font-size: 11px; }
+}

@@ -1,0 +1,44 @@
+/* Dialogs, and the form fields and option rows inside them. */
+.lib-dialog { width: min(480px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 32px)); margin: auto; padding: 0; overflow: visible; border: 0; background: none; color: var(--l-ink); }
+.lib-dialog::backdrop { background: rgb(13 21 45 / 0.45); }
+.lib-dialog > div { position: relative; display: flex; flex-direction: column; max-height: inherit; padding: 32px; overflow-y: auto; border-radius: 16px; background: var(--l-bg); }
+.dark .lib-dialog > div { background: #141f36; }
+.lib-dialog h2 { padding-right: 40px; font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.lib-dialog p { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--l-muted); }
+.lib-dialog p:empty { display: none; }
+.lib-dialog-close { position: absolute; top: 24px; right: 22px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; color: var(--l-muted); }
+.lib-dialog-close:hover { background: var(--l-soft); color: var(--l-ink); }
+.lib-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 28px; }
+.lib-dialog-actions :is(.l-btn, .l-btn-quiet) { height: 44px; padding: 0 18px; font-size: 15px; }
+.bide .lib-danger { background: #b3331c; color: #fff; }
+.bide .lib-danger:hover { background: #962813; }
+.lib-field { display: block; margin-top: 20px; font-size: 15px; font-weight: 500; }
+.lib-field input { display: block; width: 100%; height: 46px; margin-top: 7px; padding: 0 14px; border-radius: 9px; background: var(--l-bg); font-size: 16px; font-weight: 400; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--l-ink) 25%, transparent); }
+.lib-field input::placeholder { color: color-mix(in srgb, var(--l-muted) 80%, transparent); }
+.lib-field input:focus { outline: 2px solid var(--l-ink); outline-offset: -1px; }
+.lib-options { display: grid; gap: 8px; margin-top: 24px; }
+.lib-options button { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border-radius: 12px; background: var(--l-sky); font-size: 15px; line-height: 1.4; text-align: left; color: var(--l-muted); transition: background-color 150ms; }
+.lib-options button:hover:not(:disabled) { background: var(--l-soft); }
+.lib-options button:disabled { opacity: 0.6; }
+.lib-options svg { flex-shrink: 0; margin-top: 1px; color: var(--l-ink); }
+.lib-options strong { display: block; font-size: 16px; font-weight: 500; color: var(--l-ink); }
+.lib-sync { display: flex; gap: 14px; padding: 16px; border-radius: 12px; background: var(--l-sky); font-size: 15px; line-height: 1.4; }
+.lib-sync p { margin-top: 2px; font-size: 15px; }
+.lib-sync > div > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lib-options .lib-sync .l-btn-quiet { align-items: center; height: 38px; padding: 0 14px; border-radius: 9px; font-size: 15px; color: var(--l-ink); background: var(--l-bg); }
+.lib-dialog .lib-sync-note { margin: 0 0 4px; font-size: 15px; }
+.bide .lib-error { color: #b3331c; }
+.dark .bide .lib-error { color: #f59a86; }
+
+.lib-dialog[open] { animation: dialog-in 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+.lib-dialog[open]::backdrop { animation: fade-in 180ms ease-out; }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.97); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+@media (max-width: 760px) {
+  .lib-dialog > div { padding: 26px 22px; }
+  .lib-dialog-close { top: 18px; right: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-dialog[open], .lib-dialog[open]::backdrop { animation: none; }
+}

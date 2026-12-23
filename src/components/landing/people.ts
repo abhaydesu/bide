@@ -1,7 +1,7 @@
 // Small people reading. Each is drawn as simple shapes on a 2D canvas, then
 // repainted as dabs so they look like they belong in the painting behind them.
 
-export type Pose = 'sit' | 'prone' | 'cross' | 'walk' | 'boat';
+export type Pose = 'sit' | 'prone' | 'cross' | 'walk' | 'boat' | 'bird';
 
 export interface Look {
   top: string;
@@ -35,8 +35,8 @@ export interface Person {
 const PAPER = '#fffdf4';
 const PAPER_SHADE = '#d9d3c4';
 
-type Ctx = CanvasRenderingContext2D;
-type Pt = [number, number];
+export type Ctx = CanvasRenderingContext2D;
+export type Pt = [number, number];
 
 function limb(c: Ctx, pts: Pt[], w: number, color: string) {
   c.strokeStyle = color;
@@ -111,7 +111,7 @@ function book(c: Ctx, x: number, y: number, tilt: number, t: number, s = 1) {
 }
 
 /** Draws one person with the ground at (0, 0), facing right, 100 units tall when standing. */
-export function drawPerson(c: Ctx, pose: Pose, k: Look, t: number) {
+function drawPerson(c: Ctx, pose: Pose, k: Look, t: number) {
   const breath = Math.sin(t * 1.3) * 0.7;
   const nod = Math.sin(t * 0.55) * 0.05;
   switch (pose) {
@@ -207,13 +207,26 @@ export function paintTuft(out: Ctx, x: number, y: number, s: number, seed: numbe
   out.globalAlpha = 1;
 }
 
-/** Where a person is at time t, including walkers that turn round at each end. */
+/** How far past each side of the painting a bird goes before it comes back on the other. */
+const OUT_OF_SIGHT = 0.15;
+const LOWEST_FLIGHT = 0.31;
+
+/** Where someone is at time t. Walkers turn round at each end, and birds go round and round. */
 export function locate(p: Person, t: number) {
-  if (p.walkTo === undefined) return { u: p.u, flip: !!p.flip };
+  if (p.pose === 'bird') {
+    const lap = 1 + OUT_OF_SIGHT * 2;
+    const gone = p.u + OUT_OF_SIGHT + (p.flip ? -t : t) / (p.seconds ?? 60);
+    const u = (((gone % lap) + lap) % lap) - OUT_OF_SIGHT;
+    // Rising and sinking on the wind, but starting exactly where it was let go.
+    const lift = 0.016 * Math.sin(t * 0.42) + 0.007 * Math.sin(t * 1.1);
+    const v = t ? Math.max(0.02, Math.min(LOWEST_FLIGHT, p.v) - lift) : p.v;
+    return { u, v: t < 3 ? p.v + (v - p.v) * (t / 3) : v, flip: !!p.flip };
+  }
+  if (p.walkTo === undefined) return { u: p.u, v: p.v, flip: !!p.flip };
   const cycle = ((t + (p.phase ?? 0) * 7) / (p.seconds ?? 60)) % 2;
   const forward = cycle < 1;
   const k = forward ? cycle : 2 - cycle;
-  return { u: p.u + (p.walkTo - p.u) * k, flip: p.walkTo > p.u !== forward };
+  return { u: p.u + (p.walkTo - p.u) * k, v: p.v, flip: p.walkTo > p.u !== forward };
 }
 
 export interface Crop { x: number; y: number; w: number; h: number }
@@ -224,6 +237,12 @@ export function coverCrop(iw: number, ih: number, w: number, h: number, focus: [
   const cw = w / scale / iw;
   const ch = h / scale / ih;
   return { x: (1 - cw) * focus[0], y: (1 - ch) * focus[1], w: cw, h: ch };
+}
+
+/** Slides the view up or down the painting. "by" is -1 at the top of the screen and 1 at the bottom. */
+export function drifted(crop: Crop, by: number): Crop {
+  if (!by) return crop;
+  return { ...crop, y: Math.max(0, Math.min(1 - crop.h, crop.y + by * 0.06)) };
 }
 
 export function hash(x: number, y: number) {

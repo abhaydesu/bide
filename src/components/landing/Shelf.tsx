@@ -104,7 +104,7 @@ const CLASSICS: Classic[] = [
 /** Classics that are free to download, for someone who arrives without a book. */
 export function Shelf() {
   return (
-    <ul className="l-shelf" tabIndex={0} aria-label="Free classics">
+    <ul className="l-shelf" data-arrive="shelf" tabIndex={0} aria-label="Free classics">
       {CLASSICS.map(b => (
         <li key={b.id}>
           <a href={`https://www.gutenberg.org/ebooks/${b.id}`} target="_blank" rel="noreferrer" aria-label={`${b.title} by ${b.author}, on Project Gutenberg`}>

@@ -1,7 +1,9 @@
 import localforage from 'localforage';
 import { v4 as uuidv4 } from 'uuid';
-import ePub from 'epubjs';
-import * as pdfjsLib from 'pdfjs-dist';
+import { mergeHighlights } from './highlights';
+import { createQueue } from './queue';
+import { addReading, type Reading, type ReadingLog } from './reading-log';
+import { dayKey } from './reading-year';
 
 export type BookStatus = 'want-to-read' | 'reading' | 'finished' | 'abandoned';
 
@@ -13,81 +15,33 @@ export interface BookMetadata {
   type: 'pdf' | 'epub';
   size: number;
   addedAt: number;
-  coverImage?: string; // Base64 data URL
+  /** Data URL. Saved apart from the rest, so only there when asked for, see getBooksWithCovers. */
+  coverImage?: string;
   status?: BookStatus; // Made optional for backward compatibility
   progress?: number; // 0 to 100
   currentPage?: number;
   totalPages?: number;
   lastRead?: number; // Timestamp of last read/interaction
+  /** Roughly how many words are in it, counted once it's been opened. 0 when there's no text to count, as in a scan. */
+  words?: number;
+  finishedAt?: number;
+  /** When the title, author or status was last changed by hand. */
+  changedAt?: number;
+  /** The file has been opened once to look for its title, author and cover. */
+  detailsRead?: boolean;
 }
 
 export interface Book extends BookMetadata {
   file: File;
 }
 
-const METADATA_KEY = 'lexiq_library_metadata';
-const ACTIVITY_KEY = 'lexiq_reading_activity';
-const GOAL_KEY = 'lexiq_reading_goal';
+/** Looking inside a book takes an unzipper, which nothing else here needs. */
+const readBookDetails = async (file: File, type: BookMetadata['type']) => (await import('./book-details')).readBookDetails(file, type);
 
-async function extractEpubCover(file: File): Promise<string | undefined> {
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    const book = ePub();
-    await book.open(arrayBuffer, 'binary');
-    const coverUrl = await book.coverUrl();
-    if (coverUrl) {
-      const response = await fetch(coverUrl);
-      const blob = await response.blob();
-      return await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-    }
-  } catch (err) {
-    console.warn("Failed to extract EPUB cover:", err);
-  }
-  return undefined;
-}
-
-async function extractPdfCover(file: File): Promise<string | undefined> {
-  try {
-    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-        'pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url
-      ).toString();
-    }
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    const page = await pdf.getPage(1);
-    
-    const viewport = page.getViewport({ scale: 1.0 });
-    const targetWidth = 300; // Generate a small thumbnail to save space
-    const scale = Math.min(targetWidth / viewport.width, 1.0);
-    const scaledViewport = page.getViewport({ scale });
-    
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
-    
-    canvas.width = scaledViewport.width;
-    canvas.height = scaledViewport.height;
-    
-    await page.render({
-      canvasContext: ctx,
-      viewport: scaledViewport,
-      // @ts-ignore - some pdfjs-dist type definitions require the canvas property explicitly
-      canvas: canvas
-    }).promise;
-    
-    return canvas.toDataURL('image/jpeg', 0.8);
-  } catch (err) {
-    console.warn("Failed to extract PDF cover:", err);
-  }
-  return undefined;
-}
+const METADATA_KEY = 'bide_library_metadata';
+const ACTIVITY_KEY = 'bide_reading_activity';
+const LOG_KEY = 'bide_reading_log';
+const GOAL_KEY = 'bide_reading_goal';
 
 function toStoredBlob(file: File): Blob {
   return file.slice(0, file.size, file.type || 'application/octet-stream');
@@ -134,44 +88,67 @@ function toBookFile(value: unknown, metadata: BookMetadata): File | null {
   return null;
 }
 
+/**
+ * Every change reads a list, edits it and writes it back. Running them in order keeps two changes
+ * made at the same moment, like turning a page while renaming a book, from undoing each other.
+ */
+const inOrder = createQueue();
+
+/** For changes that touch several lists at once. Don't call this module's other changing functions inside it. */
+export const exclusively = inOrder;
+
+/** The same file has the same name and size, whichever device or day it was added on. */
+export const sameFile = (book: Pick<BookMetadata, 'name' | 'size'>) => `${book.size}:${book.name}`;
+
+const coverKey = (bookId: string) => `bide_cover_${bookId}`;
+
+/** Every book, without its cover. */
+export async function getAllBookMetadata(): Promise<BookMetadata[]> {
+  return (await localforage.getItem<BookMetadata[]>(METADATA_KEY)) ?? [];
+}
+
+export async function getBooksWithCovers(): Promise<BookMetadata[]> {
+  const books = await getAllBookMetadata();
+  return Promise.all(books.map(async book => ({
+    ...book,
+    coverImage: book.coverImage ?? (await localforage.getItem<string>(coverKey(book.id))) ?? undefined,
+  })));
+}
+
+/** The list is written again on every page turn. Covers are most of its size and never change, so they're kept out of it. */
+export async function saveAllBookMetadata(books: BookMetadata[]): Promise<void> {
+  for (const { id, coverImage } of books) if (coverImage) await localforage.setItem(coverKey(id), coverImage);
+  await localforage.setItem(METADATA_KEY, books.map(({ coverImage: _, ...book }) => book));
+}
+
+function changeLibrary(change: (books: BookMetadata[]) => BookMetadata[]): Promise<void> {
+  return inOrder(async () => saveAllBookMetadata(change(await getAllBookMetadata())));
+}
+
+const changeBook = (id: string, change: (book: BookMetadata) => Partial<BookMetadata>) =>
+  changeLibrary(books => books.map(b => (b.id === id ? { ...b, ...change(b) } : b)));
+
 export async function saveBook(file: File): Promise<BookMetadata> {
-  let type: 'pdf' | 'epub' = 'pdf';
-  if (file.type === 'application/epub+zip' || file.name.toLowerCase().endsWith('.epub')) {
-    type = 'epub';
-  }
-
-  const id = uuidv4();
-  const coverImage = type === 'epub' ? await extractEpubCover(file) : await extractPdfCover(file);
-
-  const metadata: BookMetadata = {
-    id,
+  const type = file.type === 'application/epub+zip' || file.name.toLowerCase().endsWith('.epub') ? 'epub' : 'pdf';
+  const book: BookMetadata = {
+    id: uuidv4(),
     name: file.name,
     type,
     size: file.size,
     addedAt: Date.now(),
-    coverImage,
     status: 'want-to-read',
     progress: 0,
+    detailsRead: true,
+    ...(await readBookDetails(file, type)),
   };
 
   // Persist a Blob instead of a File for better browser compatibility.
-  await localforage.setItem(`lexiq_file_${id}`, toStoredBlob(file));
-
-  // Update metadata list
-  const allMetadata = await getAllBookMetadata();
-  allMetadata.push(metadata);
-  allMetadata.sort((a, b) => b.addedAt - a.addedAt); // Sort newest first
-  await localforage.setItem(METADATA_KEY, allMetadata);
+  await localforage.setItem(`bide_file_${book.id}`, toStoredBlob(file));
+  await changeLibrary(books => [book, ...books].sort((a, b) => b.addedAt - a.addedAt));
 
   // The library now holds something worth protecting from eviction.
   void requestPersistentStorage();
-
-  return metadata;
-}
-
-export async function getAllBookMetadata(): Promise<BookMetadata[]> {
-  const metadataList = await localforage.getItem<BookMetadata[]>(METADATA_KEY);
-  return metadataList || [];
+  return book;
 }
 
 export async function getBookById(id: string): Promise<Book | null> {
@@ -180,7 +157,7 @@ export async function getBookById(id: string): Promise<Book | null> {
   
   if (!metadata) return null;
 
-  const storedFile = await localforage.getItem<unknown>(`lexiq_file_${id}`);
+  const storedFile = await localforage.getItem<unknown>(`bide_file_${id}`);
   
   if (storedFile === null) {
     console.error('Book file not found in storage for id:', id);
@@ -196,99 +173,67 @@ export async function getBookById(id: string): Promise<Book | null> {
   return { ...metadata, file };
 }
 
+export async function removeBookData(id: string): Promise<void> {
+  await Promise.all([`bide_file_${id}`, coverKey(id), highlightsKey(id), positionKey(id)].map(key => localforage.removeItem(key)));
+}
+
 export async function deleteBook(id: string): Promise<void> {
-  // Remove file, highlights and reading position
-  await localforage.removeItem(`lexiq_file_${id}`);
-  await deleteBookAnnotations(id);
-  
-  // Remove metadata
-  const metadataList = await getAllBookMetadata();
-  const updatedMetadata = metadataList.filter(b => b.id !== id);
-  await localforage.setItem(METADATA_KEY, updatedMetadata);
+  const book = (await getAllBookMetadata()).find(b => b.id === id);
+  if (!book) return;
+  await changeLibrary(books => books.filter(b => b.id !== id));
+  await removeBookData(id);
+  await rememberDeletion(`book:${sameFile(book)}`);
 }
 
-export async function ensureCoverImage(id: string): Promise<string | undefined> {
-  const metadataList = await getAllBookMetadata();
-  const metadataIndex = metadataList.findIndex(b => b.id === id);
-  if (metadataIndex === -1) return undefined;
-  
-  if (metadataList[metadataIndex].coverImage) {
-    return metadataList[metadataIndex].coverImage;
+/** Fills in titles, authors and covers for books added before bide read them. True if anything changed. */
+export async function readMissingDetails(): Promise<boolean> {
+  const unread = (await getAllBookMetadata()).filter(b => !b.detailsRead);
+  for (const book of unread) {
+    const file = await getBookFile(book);
+    const found = file ? await readBookDetails(file, book.type) : {};
+    await changeBook(book.id, now => ({
+      detailsRead: true,
+      coverImage: found.coverImage ?? now.coverImage,
+      ...(now.title ? {} : { title: found.title, author: found.author ?? now.author }),
+    }));
   }
-  
-  const storedFile = await localforage.getItem<unknown>(`lexiq_file_${id}`);
-  const file = toBookFile(storedFile, metadataList[metadataIndex]);
-  if (!file) return undefined;
-  
-  const coverImage = metadataList[metadataIndex].type === 'epub' 
-    ? await extractEpubCover(file) 
-    : await extractPdfCover(file);
-    
-  if (coverImage) {
-    metadataList[metadataIndex].coverImage = coverImage;
-    await localforage.setItem(METADATA_KEY, metadataList);
-  }
-  
-  return coverImage;
+  return unread.length > 0;
 }
 
-export async function updateBookName(id: string, newName: string): Promise<void> {
-  const metadataList = await getAllBookMetadata();
-  const index = metadataList.findIndex(b => b.id === id);
-  if (index !== -1) {
-    metadataList[index].name = newName;
-    await localforage.setItem(METADATA_KEY, metadataList);
-  }
+export function updateBookMetadataDetails(id: string, title: string, author: string): Promise<void> {
+  // The file name stays as it was: it's how the same file is recognized when it's added again.
+  return changeBook(id, () => ({ title: title.trim(), author: author.trim(), changedAt: Date.now() }));
 }
 
-export async function updateBookMetadataDetails(id: string, newTitle: string, newAuthor: string): Promise<void> {
-  const metadataList = await getAllBookMetadata();
-  const index = metadataList.findIndex(b => b.id === id);
-  if (index !== -1) {
-    const trimmedTitle = newTitle.trim();
-    const trimmedAuthor = newAuthor.trim();
-    metadataList[index].title = trimmedTitle;
-    metadataList[index].author = trimmedAuthor;
-    metadataList[index].name = trimmedAuthor ? `${trimmedTitle} - ${trimmedAuthor}` : trimmedTitle;
-    await localforage.setItem(METADATA_KEY, metadataList);
-  }
-}
+/** The day a book was finished, kept when it's opened again and dropped if it turns out not to be. */
+const finishing = (book: BookMetadata, status?: BookStatus) =>
+  (status !== 'finished' ? undefined : book.status === 'finished' ? book.finishedAt : Date.now());
 
-export async function updateBookProgress(
-  id: string, 
-  progress: number, 
-  status?: BookStatus, 
-  currentPage?: number, 
-  totalPages?: number
+export function updateBookProgress(
+  id: string,
+  progress: number,
+  status?: BookStatus,
+  currentPage?: number,
+  totalPages?: number,
 ): Promise<void> {
-  const metadataList = await getAllBookMetadata();
-  const index = metadataList.findIndex(b => b.id === id);
-  if (index !== -1) {
-    metadataList[index].progress = Math.max(0, Math.min(100, Math.round(progress)));
-    metadataList[index].lastRead = Date.now();
-    if (currentPage !== undefined) metadataList[index].currentPage = currentPage;
-    if (totalPages !== undefined) metadataList[index].totalPages = totalPages;
-    if (status) {
-      metadataList[index].status = status;
-    }
-    // Automatically move to finished if progress is >= 100% and not already finished
-    if (metadataList[index].progress >= 100 && metadataList[index].status !== 'finished') {
-      metadataList[index].status = 'finished';
-    } else if (metadataList[index].progress > 0 && metadataList[index].progress < 100 && (!metadataList[index].status || metadataList[index].status === 'want-to-read')) {
-      metadataList[index].status = 'reading';
-    }
-    await localforage.setItem(METADATA_KEY, metadataList);
-  }
+  return changeBook(id, book => {
+    const percent = Math.max(0, Math.min(100, Math.round(progress)));
+    let next = status ?? book.status;
+    if (percent >= 100) next = 'finished';
+    else if (percent > 0 && (!next || next === 'want-to-read')) next = 'reading';
+    return {
+      progress: percent,
+      status: next,
+      finishedAt: finishing(book, next),
+      lastRead: Date.now(),
+      currentPage: currentPage ?? book.currentPage,
+      totalPages: totalPages ?? book.totalPages,
+    };
+  });
 }
 
-export async function updateBookStatus(id: string, status: BookStatus): Promise<void> {
-  const metadataList = await getAllBookMetadata();
-  const index = metadataList.findIndex(b => b.id === id);
-  if (index !== -1) {
-    metadataList[index].status = status;
-    metadataList[index].lastRead = Date.now();
-    await localforage.setItem(METADATA_KEY, metadataList);
-  }
+export function updateBookStatus(id: string, status: BookStatus): Promise<void> {
+  return changeBook(id, book => ({ status, finishedAt: finishing(book, status), changedAt: Date.now() }));
 }
 
 export async function getReadingActivity(): Promise<Record<string, number>> {
@@ -296,77 +241,80 @@ export async function getReadingActivity(): Promise<Record<string, number>> {
   return activity || {};
 }
 
-export async function logReadingActivity(durationMinutes: number): Promise<void> {
-  if (durationMinutes <= 0) return;
-  const now = new Date();
-  const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const activity = await getReadingActivity();
-  
-  if (activity[dateStr]) {
-    activity[dateStr] += durationMinutes;
-  } else {
-    activity[dateStr] = durationMinutes;
-  }
-  
-  await localforage.setItem(ACTIVITY_KEY, activity);
+/** Which books, how many words, and at what time of day. Kept since December 2026; the minutes above go back further. */
+export async function getReadingLog(): Promise<ReadingLog> {
+  return (await localforage.getItem<ReadingLog>(LOG_KEY)) ?? {};
 }
+
+export async function setReadingLog(log: ReadingLog): Promise<void> {
+  await localforage.setItem(LOG_KEY, log);
+}
+
+export async function logReading(bookId: string, { minutes, words }: Reading, at = new Date()): Promise<void> {
+  if (minutes <= 0 && words <= 0) return;
+  await inOrder(async () => {
+    const [activity, log] = await Promise.all([getReadingActivity(), getReadingLog()]);
+    const day = dayKey(at);
+    await setReadingActivity({ ...activity, [day]: (activity[day] ?? 0) + minutes });
+    await setReadingLog(addReading(log, { bookId, minutes, words, at }));
+  });
+}
+
+export const saveBookWords = (id: string, words: number): Promise<void> => changeBook(id, () => ({ words }));
 
 export async function getReadingGoal(): Promise<number | null> {
   const goal = await localforage.getItem<number>(GOAL_KEY);
   return goal;
 }
 
-export async function setReadingGoal(goal: number): Promise<void> {
+export async function getReadingGoalSetAt(): Promise<number> {
+  return (await localforage.getItem<number>(`${GOAL_KEY}_set_at`)) ?? 0;
+}
+
+export async function setReadingGoal(goal: number, at = Date.now()): Promise<void> {
   await localforage.setItem(GOAL_KEY, goal);
+  await localforage.setItem(`${GOAL_KEY}_set_at`, at);
 }
 
 export async function getManualFinishedCount(): Promise<number> {
-  const count = await localforage.getItem<number>('lexiq_manual_finished_count');
+  const count = await localforage.getItem<number>('bide_manual_finished_count');
   return count || 0;
 }
 
 export async function setManualFinishedCount(count: number): Promise<void> {
-  await localforage.setItem('lexiq_manual_finished_count', count);
+  await localforage.setItem('bide_manual_finished_count', count);
 }
 
 export interface CustomList {
   id: string;
   name: string;
   bookIds: string[];
+  changedAt?: number;
 }
 
-const CUSTOM_LISTS_KEY = 'lexiq_custom_lists';
+const CUSTOM_LISTS_KEY = 'bide_custom_lists';
 
 export async function getCustomLists(): Promise<CustomList[]> {
   const lists = await localforage.getItem<CustomList[]>(CUSTOM_LISTS_KEY);
   return lists || [];
 }
 
+const changeLists = (change: (lists: CustomList[]) => CustomList[]) =>
+  inOrder(async () => saveCustomLists(change(await getCustomLists())));
+
 export async function createCustomList(name: string): Promise<CustomList> {
-  const lists = await getCustomLists();
-  const newList: CustomList = {
-    id: uuidv4(),
-    name,
-    bookIds: [],
-  };
-  lists.push(newList);
-  await localforage.setItem(CUSTOM_LISTS_KEY, lists);
-  return newList;
+  const list: CustomList = { id: uuidv4(), name, bookIds: [], changedAt: Date.now() };
+  await changeLists(lists => [...lists, list]);
+  return list;
 }
 
 export async function deleteCustomList(id: string): Promise<void> {
-  const lists = await getCustomLists();
-  const filtered = lists.filter(l => l.id !== id);
-  await localforage.setItem(CUSTOM_LISTS_KEY, filtered);
+  await changeLists(lists => lists.filter(l => l.id !== id));
+  await rememberDeletion(`list:${id}`);
 }
 
-export async function updateCustomListBooks(listId: string, bookIds: string[]): Promise<void> {
-  const lists = await getCustomLists();
-  const index = lists.findIndex(l => l.id === listId);
-  if (index !== -1) {
-    lists[index].bookIds = bookIds;
-    await localforage.setItem(CUSTOM_LISTS_KEY, lists);
-  }
+export function updateCustomListBooks(id: string, bookIds: string[]): Promise<void> {
+  return changeLists(lists => lists.map(l => (l.id === id ? { ...l, bookIds, changedAt: Date.now() } : l)));
 }
 
 // ==========================================
@@ -381,23 +329,65 @@ export interface Highlight {
   note?: string;
   color: string;
   created_at: string;
+  updated_at?: string;
+  /** The chapter it's in, for grouping notes. */
+  chapter?: string;
+  /** Where it is in a PDF: boxes on each page it touches, as fractions of the page ([x, y, width, height]). */
+  pdf?: { page: number; rects: [number, number, number, number][] }[];
   user_id?: string; // Legacy field from early builds; unused
 }
 
 /** EPUB positions are CFI strings, PDF positions are 1-based page numbers. */
 export type ReadingPosition = string | number;
 
-const highlightsKey = (bookId: string) => `lexiq_highlights_${bookId}`;
-const positionKey = (bookId: string) => `lexiq_position_${bookId}`;
+const highlightsKey = (bookId: string) => `bide_highlights_${bookId}`;
+const positionKey = (bookId: string) => `bide_position_${bookId}`;
 
 export async function getHighlights(bookId: string): Promise<Highlight[]> {
   const highlights = await localforage.getItem<Highlight[]>(highlightsKey(bookId));
   return Array.isArray(highlights) ? highlights : [];
 }
 
+/** Every highlight, from the books given. */
+export async function getAllHighlights(books: BookMetadata[]): Promise<Highlight[]> {
+  return (await Promise.all(books.map(b => getHighlights(b.id)))).flat();
+}
+
 export async function saveHighlights(bookId: string, highlights: Highlight[]): Promise<void> {
   await localforage.setItem(highlightsKey(bookId), highlights);
 }
+
+/** Adds a highlight, or replaces it if it's already there. Returns it as saved. */
+export function putHighlight(highlight: Highlight): Promise<Highlight> {
+  return inOrder(async () => {
+    const saved = { ...highlight, updated_at: new Date().toISOString() };
+    const others = (await getHighlights(highlight.book_id)).filter(h => h.id !== highlight.id);
+    await saveHighlights(highlight.book_id, [...others, saved]);
+    return saved;
+  });
+}
+
+export async function removeHighlight(highlight: Highlight): Promise<void> {
+  await inOrder(async () => {
+    await saveHighlights(highlight.book_id, (await getHighlights(highlight.book_id)).filter(h => h.id !== highlight.id));
+  });
+  await rememberDeletion(`highlight:${highlight.id}`);
+}
+
+// What was deleted and when, so another device that still has it doesn't bring it back.
+const DELETIONS_KEY = 'bide_deletions';
+
+/** Keys look like "book:size:name", "highlight:id" and "list:id". */
+export async function getDeletions(): Promise<Record<string, number>> {
+  return (await localforage.getItem<Record<string, number>>(DELETIONS_KEY)) ?? {};
+}
+
+export async function setDeletions(deletions: Record<string, number>): Promise<void> {
+  await localforage.setItem(DELETIONS_KEY, deletions);
+}
+
+const rememberDeletion = (key: string) =>
+  inOrder(async () => setDeletions({ ...(await getDeletions()), [key]: Date.now() }));
 
 export async function getReadingPosition(bookId: string): Promise<ReadingPosition | null> {
   return localforage.getItem<ReadingPosition>(positionKey(bookId));
@@ -407,25 +397,13 @@ export async function saveReadingPosition(bookId: string, position: ReadingPosit
   await localforage.setItem(positionKey(bookId), position);
 }
 
-async function deleteBookAnnotations(bookId: string): Promise<void> {
-  await Promise.all([
-    localforage.removeItem(highlightsKey(bookId)),
-    localforage.removeItem(positionKey(bookId)),
-  ]);
-}
-
 // ==========================================
 // LEGACY MIGRATION & DURABILITY
 // ==========================================
 
-const LEGACY_HIGHLIGHTS_PREFIX = 'lexiq-highlights-';
-const LEGACY_EPUB_POS_PREFIX = 'lexiq-pos-';
-const LEGACY_PDF_PAGE_PREFIX = 'lexiq-pdf-page-';
-
-function mergeHighlights(primary: Highlight[], secondary: Highlight[]): Highlight[] {
-  const seen = new Set(primary.map(h => h.id));
-  return [...primary, ...secondary.filter(h => !seen.has(h.id))];
-}
+const LEGACY_HIGHLIGHTS_PREFIX = 'bide-highlights-';
+const LEGACY_EPUB_POS_PREFIX = 'bide-pos-';
+const LEGACY_PDF_PAGE_PREFIX = 'bide-pdf-page-';
 
 /**
  * Early builds kept highlights and reading positions in localStorage, which
@@ -471,7 +449,7 @@ export async function migrateLegacyLocalStorage(): Promise<void> {
 }
 
 /**
- * Ask the browser not to evict Lexiq's data under storage pressure. Chrome
+ * Ask the browser not to evict Bide's data under storage pressure. Chrome
  * decides silently; Firefox may show a one-time prompt, so we only ask once
  * the user has books worth keeping.
  */
@@ -489,17 +467,13 @@ export async function requestPersistentStorage(): Promise<boolean> {
 // BULK ACCESS (used by backup / restore)
 // ==========================================
 
-export async function saveAllBookMetadata(metadata: BookMetadata[]): Promise<void> {
-  await localforage.setItem(METADATA_KEY, metadata);
-}
-
 export async function getBookFile(metadata: BookMetadata): Promise<File | null> {
-  const stored = await localforage.getItem<unknown>(`lexiq_file_${metadata.id}`);
+  const stored = await localforage.getItem<unknown>(`bide_file_${metadata.id}`);
   return stored === null ? null : toBookFile(stored, metadata);
 }
 
 export async function storeBookFile(id: string, blob: Blob): Promise<void> {
-  await localforage.setItem(`lexiq_file_${id}`, blob);
+  await localforage.setItem(`bide_file_${id}`, blob);
 }
 
 export async function setReadingActivity(activity: Record<string, number>): Promise<void> {
@@ -510,8 +484,8 @@ export async function saveCustomLists(lists: CustomList[]): Promise<void> {
   await localforage.setItem(CUSTOM_LISTS_KEY, lists);
 }
 
-const LAST_BACKUP_KEY = 'lexiq_last_backup_at';
-const BACKUP_SNOOZE_KEY = 'lexiq_backup_reminder_snoozed_until';
+const LAST_BACKUP_KEY = 'bide_last_backup_at';
+const BACKUP_SNOOZE_KEY = 'bide_backup_reminder_snoozed_until';
 
 export async function getLastBackupAt(): Promise<number | null> {
   return localforage.getItem<number>(LAST_BACKUP_KEY);
@@ -529,14 +503,8 @@ export async function snoozeBackupReminder(days: number): Promise<void> {
   await localforage.setItem(BACKUP_SNOOZE_KEY, Date.now() + days * 24 * 60 * 60 * 1000);
 }
 
-export function isSupportedBookFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith('.epub') || name.endsWith('.pdf') ||
-    file.type === 'application/epub+zip' || file.type === 'application/pdf';
-}
-
 /** Add a book, or return the existing one if this exact file is already in the library. */
 export async function addOrFindBook(file: File): Promise<BookMetadata> {
-  const existing = (await getAllBookMetadata()).find(b => b.name === file.name && b.size === file.size);
+  const existing = (await getAllBookMetadata()).find(b => sameFile(b) === sameFile(file));
   return existing ?? saveBook(file);
 }
