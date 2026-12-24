@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeRun, lineOfTheDay, pace, runFigure, runs, yearOf } from './reading-year';
+import { lineOfTheDay, pace, runFigure, runs, yearOf } from './reading-year';
 import type { Highlight } from './storage';
 
 const on = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12);
@@ -25,12 +25,6 @@ describe('runs', () => {
   });
   it('ignores days with no reading on them', () => {
     expect(runs({ '2026-01-01': 0 }, on(2026, 1, 1))).toEqual({ current: 0, best: 0 });
-  });
-  it('is put into words without scolding anyone', () => {
-    expect(describeRun({ current: 5, best: 5 })).toBe('5 days in a row, your longest yet.');
-    expect(describeRun({ current: 2, best: 9 })).toBe('2 days in a row. Your longest is 9.');
-    expect(describeRun({ current: 0, best: 9 })).toBe('Your longest run is 9 days.');
-    expect(describeRun({ current: 0, best: 0 })).toBe('');
   });
   it('fits in one figure, and looks back fondly once it’s over', () => {
     expect(runFigure({ current: 5, best: 9 })).toEqual({ value: 5, label: 'days in a row' });

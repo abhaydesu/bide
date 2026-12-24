@@ -51,16 +51,10 @@ export async function createFullBackup(): Promise<Blob> {
   return new Blob(chunks as BlobPart[], { type: 'application/zip' });
 }
 
-/** Notes, progress and stats without book files, as a small .json. */
-export async function createNotesExport(): Promise<Blob> {
-  const data = await collectLibrary('notes');
-  return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-}
-
-export function backupFileName(kind: LibraryData['kind']): string {
+export function backupFileName(): string {
   const d = new Date();
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  return kind === 'full' ? `bide-backup-${date}.zip` : `bide-notes-${date}.json`;
+  return `bide-backup-${date}.zip`;
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {
@@ -81,6 +75,7 @@ function unzipAsync(bytes: Uint8Array): Promise<Unzipped> {
   });
 }
 
+/** Notes used to be saved by themselves too, as a .json without the books, and those still open. */
 async function readBackupFile(file: File): Promise<{ data: LibraryData; files: Unzipped | null }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b; // "PK"

@@ -27,3 +27,6 @@ extension/dist
 extension/bide-extension.zip
 test-results
 playwright-report
+
+# Notes for AI tools, kept on this computer only
+*-skill.md

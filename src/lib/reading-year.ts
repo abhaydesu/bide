@@ -51,11 +51,6 @@ export function runs(activity: Activity, now = new Date()): Runs {
   return { current: days.length && dayNumber(dayKey(now)) - days.at(-1)! <= 1 ? run : 0, best };
 }
 
-export function describeRun({ current, best }: Runs): string {
-  if (current > 1) return `${plural(current, 'day')} in a row${current === best ? ', your longest yet.' : `. Your longest is ${best}.`}`;
-  return best > 1 ? `Your longest run is ${plural(best, 'day')}.` : '';
-}
-
 /** The run as one number. A run that's over shows the best one instead of a zero. */
 export function runFigure({ current, best }: Runs): { value: number; label: string } {
   if (!current && best > 1) return { value: best, label: 'days, your longest run' };

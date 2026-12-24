@@ -13,7 +13,6 @@ export interface SyncFolder {
 
 export interface SyncSummary {
   booksAdded: number;
-  highlightsAdded: number;
   /** Books other devices have, whose files haven't reached this folder yet. */
   booksWaiting: number;
   /** Whether anything here is different from before. */
@@ -39,7 +38,7 @@ const contents = (data: LibraryData) => JSON.stringify({ ...data, createdAt: '' 
  */
 export async function syncWith(folder: SyncFolder, deviceId: string): Promise<SyncSummary> {
   const mine = `bide-${deviceId}.json`;
-  const summary: SyncSummary = { booksAdded: 0, highlightsAdded: 0, booksWaiting: 0, changed: false };
+  const summary: SyncSummary = { booksAdded: 0, booksWaiting: 0, changed: false };
   const atFirst = contents(await collectLibrary('notes'));
 
   for (const name of await folder.list('')) {
@@ -55,7 +54,6 @@ export async function syncWith(folder: SyncFolder, deviceId: string): Promise<Sy
       continue;
     }
     summary.booksAdded += merged.booksAdded;
-    summary.highlightsAdded += merged.highlightsAdded;
     summary.booksWaiting += merged.booksSkipped;
   }
 

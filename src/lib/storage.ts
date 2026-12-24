@@ -391,7 +391,6 @@ export interface Highlight {
   chapter?: string;
   /** Where it is in a PDF: boxes on each page it touches, as fractions of the page ([x, y, width, height]). */
   pdf?: { page: number; rects: [number, number, number, number][] }[];
-  user_id?: string; // Legacy field from early builds; unused
 }
 
 /** PDF positions are 1-based page numbers. In everything else they're CFI strings. */

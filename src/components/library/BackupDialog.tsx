@@ -72,7 +72,7 @@ export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
   };
 
   const handleFullBackup = () => run('full', async () => {
-    downloadBlob(await createFullBackup(), backupFileName('full'));
+    downloadBlob(await createFullBackup(), backupFileName());
     setLastBackupAt(await getLastBackupAt());
     setMessage({ tone: 'ok', text: 'Backup downloaded. Keep it somewhere safe, like a cloud drive.' });
   });

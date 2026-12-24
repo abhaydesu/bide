@@ -1,5 +1,5 @@
 /** A piece of a note in one style. */
-export interface Run {
+interface Run {
   text: string;
   italic?: boolean;
 }

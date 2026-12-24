@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { epubFile } from '../test/make-epub';
 import { switchDevice } from '../test/setup';
-import { BackupError, createFullBackup, createNotesExport, restoreBackup } from './backup';
+import { BackupError, createFullBackup, restoreBackup } from './backup';
+import { collectLibrary } from './library-data';
 import {
   createCustomList, deleteBook, getAllBookMetadata, getBookById, getBooksWithCovers, saveAllBookMetadata, getCustomLists, getHighlights, getReadingGoal, getReadingPosition,
   logReading, getReadingActivity, getReadingLog, putHighlight, removeHighlight, saveBook, saveReadingPosition, setReadingGoal, updateBookProgress, updateCustomListBooks,
@@ -13,6 +14,8 @@ const mark = (book_id: string, over: Partial<Highlight> = {}): Highlight => ({
   id: 'h1', book_id, cfi_range: 'epubcfi(/6/2!/4/2,/1:0,/1:5)', text: 'The water', color: '#f6cf57', created_at: '2026-01-01T00:00:00.000Z', ...over,
 });
 const asFile = (blob: Blob, name: string) => new File([blob], name);
+
+const notesFile = async () => new File([JSON.stringify(await collectLibrary('notes'))], 'n.json');
 
 async function fillLibrary() {
   const book = await saveBook(epubFile());
@@ -83,7 +86,7 @@ describe('a full backup', () => {
 
   it('attaches notes to the same file added separately on another device', async () => {
     await fillLibrary();
-    const notes = asFile(await createNotesExport(), 'n.json');
+    const notes = await notesFile();
     switchDevice('b');
     const here = await saveBook(epubFile());
     await restoreBackup(notes);
@@ -93,7 +96,7 @@ describe('a full backup', () => {
 
   it('counts books it has notes for but not the file', async () => {
     await fillLibrary();
-    const notes = asFile(await createNotesExport(), 'n.json');
+    const notes = await notesFile();
     switchDevice('b');
     expect(await restoreBackup(notes)).toMatchObject({ booksAdded: 0, booksSkipped: 1 });
   });
