@@ -60,7 +60,7 @@ export async function syncWith(folder: SyncFolder, deviceId: string): Promise<Sy
   }
 
   // Books go first, so nobody reads about one that isn't there.
-  const books = await getAllBookMetadata();
+  const books = (await getAllBookMetadata()).filter(b => !b.notesOnly);
   const paths = new Set(books.map(bookPath));
   const there = new Set((await folder.list('books')).map(name => `books/${name}`));
   for (const book of books) {

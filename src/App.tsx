@@ -10,16 +10,17 @@ const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })))
 const Library = lazy(() => Promise.all([import('./pages/Library'), storageReady()]).then(([m]) => ({ default: m.Library })));
 const ReaderPage = lazy(() => Promise.all([import('./pages/Reader'), storageReady()]).then(([m]) => ({ default: m.ReaderPage })));
 const OpenFiles = lazy(() => Promise.all([import('./pages/OpenFiles'), storageReady()]).then(([m]) => ({ default: m.OpenFiles })));
+const ConnectDropbox = lazy(() => Promise.all([import('./pages/ConnectDropbox'), storageReady()]).then(([m]) => ({ default: m.ConnectDropbox })));
 
-/** Keeps the library in step with the synced folder, everywhere but the landing page. */
+/** Keeps the library in step with other devices, and notes with other apps, everywhere but the landing page. */
 function useSyncing() {
   const inside = useLocation().pathname !== '/';
   useEffect(() => {
     if (!inside) return;
-    const folder = storageReady().then(() => import('./lib/folder'));
-    folder.then(({ folderSync }) => folderSync.start()).catch(err => console.error('Couldn’t start syncing:', err));
+    const connections = storageReady().then(() => import('./lib/connections'));
+    connections.then(c => c.startConnections()).catch(err => console.error('Couldn’t start syncing:', err));
     // Someone switching windows may have just read on another device, or be about to.
-    const sync = () => void folder.then(({ folderSync }) => folderSync.run(), () => {});
+    const sync = () => void connections.then(c => c.runConnections(), () => {});
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
   }, [inside]);
@@ -35,6 +36,7 @@ function App() {
         <Route path="/library" element={<Library />} />
         <Route path="/read/:id" element={<ReaderPage />} />
         <Route path="/open" element={<OpenFiles />} />
+        <Route path="/sync/dropbox" element={<ConnectDropbox />} />
       </Routes>
       <UpdateToast />
     </ErrorBoundary>

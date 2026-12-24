@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { getBookById, getHighlights, getReadingPosition } from '../lib/storage';
-import type { Book, Highlight, ReadingPosition } from '../lib/storage';
+import { getBookById, getBookmarks, getHighlights, getReadingPosition } from '../lib/storage';
+import type { Book, Bookmark, Highlight, ReadingPosition } from '../lib/storage';
 import { Reader } from '../reader/Reader';
 import '../bide.css';
 
 type State =
   | { status: 'loading' }
   | { status: 'missing' }
-  | { status: 'ready'; book: Book; highlights: Highlight[]; position: ReadingPosition | null };
+  | { status: 'ready'; book: Book; highlights: Highlight[]; bookmarks: Bookmark[]; position: ReadingPosition | null };
 
 /** Finds the book in the address and hands it to the reader. */
 export function ReaderPage() {
@@ -19,9 +19,9 @@ export function ReaderPage() {
   useEffect(() => {
     let current = true;
     setState({ status: 'loading' });
-    Promise.all([getBookById(id), getHighlights(id), getReadingPosition(id)]).then(
-      ([book, highlights, position]) => {
-        if (current) setState(book ? { status: 'ready', book, highlights, position } : { status: 'missing' });
+    Promise.all([getBookById(id), getHighlights(id), getReadingPosition(id), getBookmarks(id)]).then(
+      ([book, highlights, position, bookmarks]) => {
+        if (current) setState(book ? { status: 'ready', book, highlights, bookmarks, position } : { status: 'missing' });
       },
       err => {
         console.error('Couldn’t load the book:', err);
@@ -32,9 +32,9 @@ export function ReaderPage() {
   }, [id]);
 
   if (state.status === 'ready') {
-    const { book, highlights, position } = state;
+    const { book, highlights, bookmarks, position } = state;
     const note = highlights.find(h => h.id === params.get('note'));
-    return <Reader key={id} book={book} highlights={highlights} position={position} visit={note && (note.pdf?.[0].page ?? note.cfi_range)} />;
+    return <Reader key={id} book={book} highlights={highlights} bookmarks={bookmarks} position={position} visit={note && (note.pdf?.[0].page ?? (note.cfi_range || undefined))} seek={note?.id} />;
   }
   if (state.status === 'loading') return <div className="bide" />;
   return (

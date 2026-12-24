@@ -446,6 +446,8 @@ export class Paginator extends HTMLElement {
     #locked = false // while true, prevent any further navigation
     #turning = null // bide: settles when the page being turned has landed
     #jump = null // bide: the latest place asked for
+    #queued = 0 // bide: turns asked for while another was under way, back or forward
+    #hurry = null // bide: cuts short the rest after a turn
     #styles
     #styleMap = new WeakMap()
     #mediaQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -625,8 +627,7 @@ export class Paginator extends HTMLElement {
         })
 
         this.#mediaQueryListener = () => {
-            if (!this.#view) return
-            this.#background.style.background = getBackground(this.#view.document)
+            this.#paintBackground()
         }
         this.#mediaQuery.addEventListener('change', this.#mediaQueryListener)
     }
@@ -833,6 +834,7 @@ export class Paginator extends HTMLElement {
         const touch = e.changedTouches[0]
         this.#touchState = {
             x: touch?.screenX, y: touch?.screenY,
+            startX: touch?.screenX, startY: touch?.screenY,
             t: e.timeStamp,
             vx: 0, xy: 0,
         }
@@ -867,6 +869,10 @@ export class Paginator extends HTMLElement {
         this.#touchScrolled = false
         // bide: a tap isn't a swipe
         if (this.scrolled || !dragged) return
+        // bide: pages of vertical writing slide up and down, but a swipe across turns them as well
+        const { x, y, startX, startY } = this.#touchState
+        if (this.#vertical && Math.abs(x - startX) > 48 && Math.abs(x - startX) > Math.abs(y - startY))
+            return (x > startX) === (this.bookDir === 'rtl') ? this.next() : this.prev()
 
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
@@ -1038,33 +1044,34 @@ export class Paginator extends HTMLElement {
     async goTo(target) {
         // bide: let a page that's still turning land first, rather than lose the jump. The latest one wins.
         const jump = this.#jump = {}
+        this.#queued = 0
         while (this.#locked) await this.#turning
         if (this.#jump !== jump) return
         const resolved = await target
         if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
     }
-    #scrollPrev(distance) {
+    #scrollPrev(distance, smooth = true) {
         if (!this.#view) return true
         if (this.scrolled) {
             if (this.start > 0) return this.#scrollTo(
-                Math.max(0, this.start - (distance ?? this.size)), null, true)
+                Math.max(0, this.start - (distance ?? this.size)), null, smooth)
             return true
         }
         if (this.atStart) return
         const page = this.page - 1
-        return this.#scrollToPage(page, 'page', true).then(() => page <= 0)
+        return this.#scrollToPage(page, 'page', smooth).then(() => page <= 0)
     }
-    #scrollNext(distance) {
+    #scrollNext(distance, smooth = true) {
         if (!this.#view) return true
         if (this.scrolled) {
             if (this.viewSize - this.end > 2) return this.#scrollTo(
-                Math.min(this.viewSize, distance ? this.start + distance : this.end), null, true)
+                Math.min(this.viewSize, distance ? this.start + distance : this.end), null, smooth)
             return true
         }
         if (this.atEnd) return
         const page = this.page + 1
         const pages = this.pages
-        return this.#scrollToPage(page, 'page', true).then(() => page >= pages - 1)
+        return this.#scrollToPage(page, 'page', smooth).then(() => page >= pages - 1)
     }
     get atStart() {
         return this.#adjacentIndex(-1) == null && this.page <= 1
@@ -1077,21 +1084,41 @@ export class Paginator extends HTMLElement {
             if (this.sections[index]?.linear !== 'no') return index
     }
     async #turnPage(dir, distance) {
-        if (this.#locked) return
+        // bide: a turn asked for during another comes right after it, instead of being lost
+        if (this.#locked) {
+            this.#queued += dir
+            this.#hurry?.()
+            return this.#turning
+        }
         this.#locked = true
         // bide: unlocks even when a chapter fails to load, and can be waited for
-        const turned = this.#turn(dir, distance).finally(() => this.#locked = false)
+        const turned = this.#turnAll(dir, distance).finally(() => {
+            this.#locked = false
+            this.#queued = 0
+        })
         this.#turning = turned.catch(() => {})
         return turned
     }
-    async #turn(dir, distance) {
+    async #turnAll(dir, distance) {
+        await this.#turn(dir, distance)
+        while (this.#queued) {
+            const next = Math.sign(this.#queued)
+            this.#queued -= next
+            await this.#turn(next, distance, true)
+        }
+    }
+    async #turn(dir, distance, catchingUp) {
         const prev = dir === -1
-        const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
+        const animated = this.hasAttribute('animated') && !catchingUp
+        const shouldGo = await (prev ? this.#scrollPrev(distance, animated) : this.#scrollNext(distance, animated))
         if (shouldGo) await this.#goTo({
             index: this.#adjacentIndex(dir),
             anchor: prev ? () => 1 : () => 0,
         })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
+        if ((shouldGo || !animated) && !this.#queued) {
+            await Promise.race([wait(100), new Promise(resolve => this.#hurry = resolve)])
+            this.#hurry = null
+        }
     }
     prev(distance) {
         return this.#turnPage(-1, distance)
@@ -1121,6 +1148,11 @@ export class Paginator extends HTMLElement {
         }]
         return []
     }
+    // bide: a chapter that's still loading has no body yet, and brings its own background once it's there
+    #paintBackground() {
+        const doc = this.#view?.document
+        if (doc?.body) this.#background.style.background = getBackground(doc)
+    }
     setStyles(styles) {
         this.#styles = styles
         const $$styles = this.#styleMap.get(this.#view?.document)
@@ -1133,8 +1165,7 @@ export class Paginator extends HTMLElement {
         } else $style.textContent = styles
 
         // NOTE: needs `requestAnimationFrame` in Chromium
-        requestAnimationFrame(() =>
-            this.#background.style.background = getBackground(this.#view.document))
+        requestAnimationFrame(() => this.#paintBackground())
 
         // needed because the resize observer doesn't work in Firefox
         this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())

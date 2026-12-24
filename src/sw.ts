@@ -57,6 +57,12 @@ registerRoute(
   }),
 );
 
+// What some PDFs need to draw their text and pictures. The address has the version in it, so these never go stale.
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/pdfjs/'),
+  new CacheFirst({ cacheName: 'bide-pdf-files', plugins: [new ExpirationPlugin({ maxEntries: 80 })] }),
+);
+
 // Earlier versions used Google Fonts. Nothing asks for them anymore.
 self.addEventListener('activate', event => {
   event.waitUntil(Promise.all(['google-fonts-stylesheets', 'google-fonts-webfonts'].map(name => caches.delete(name))));

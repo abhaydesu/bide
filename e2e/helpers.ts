@@ -15,6 +15,29 @@ export const NOVEL: FakeBook = {
   })),
 };
 
+const manyTimes = (text: string) => ['一', '二', '三'].map(title => ({ title, body: `<p>${text}</p>`.repeat(60) }));
+
+/** Reads from right to left, in lines that go across. */
+export const ARABIC: FakeBook = {
+  title: 'الشاطئ الهادئ',
+  author: 'آدا',
+  language: 'ar',
+  css: 'html { direction: rtl }',
+  chapters: manyTimes('انحسر الماء قبل أن يستيقظ أحد، وترك القوارب مائلة على جوانبها مثل كلاب نائمة.'),
+};
+/** Reads from right to left, in lines that go down. */
+export const VERTICAL: FakeBook = {
+  title: '静かな岸辺',
+  author: 'エイダ',
+  language: 'ja',
+  turns: 'rtl',
+  css: 'html { writing-mode: vertical-rl }',
+  chapters: manyTimes('誰も目を覚まさないうちに潮は引いて、舟は眠る犬のように横たわっていた。岸壁の誰もそのことを口にしなかった。'),
+};
+
+/** How far into the book the page is, from 0 to 1. */
+export const howFar = (page: Page) => page.locator('.rdr-track input').evaluate(el => Number((el as HTMLInputElement).value));
+
 export async function openEpub(page: Page, book: FakeBook = NOVEL) {
   await page.goto('/library');
   await page.setInputFiles('input[type=file]', { name: 'shore.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEpub(book)) });
@@ -41,6 +64,25 @@ export async function ready(page: Page) {
 /** The page of the book that's showing. It's inside a closed shadow root, so go through the engine. */
 export const inBook = <T>(page: Page, run: (doc: Document) => T) =>
   page.evaluate(`(${run})(document.querySelector('foliate-view').renderer.getContents()[0].doc)`) as Promise<T>;
+
+/** Where the first "text" in the book is, in the window. */
+export const placeOf = (page: Page, text: string) =>
+  page.evaluate(wanted => {
+    const view = document.querySelector('foliate-view') as HTMLElement & { renderer: { getContents(): { doc: Document }[] } };
+    const { doc } = view.renderer.getContents()[0];
+    const frame = doc.defaultView!.frameElement!.getBoundingClientRect();
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text; node; node = walker.nextNode() as Text) {
+      const at = node.data.indexOf(wanted);
+      if (at < 0) continue;
+      const range = doc.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + wanted.length);
+      const { left, top, width, height } = range.getClientRects()[0];
+      return { x: left + frame.left + width / 2, y: top + frame.top + height / 2, left: left + frame.left, right: left + frame.left + width };
+    }
+    throw new Error(`“${wanted}” isn’t in this chapter`);
+  }, text);
 
 /** Selects the first visible "text" in the book, as a drag of the mouse would. */
 export async function selectInBook(page: Page, text: string) {

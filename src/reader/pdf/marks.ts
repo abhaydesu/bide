@@ -14,14 +14,16 @@ const round = (n: number) => Math.round(n * 10_000) / 10_000;
 /** Joins boxes that sit on the same line, so a highlight is one stroke and not one per word. */
 function joinLines(boxes: Box[]): Box[] {
   const lines: Box[] = [];
-  for (const box of [...boxes].sort((a, b) => a.top - b.top || a.left - b.left)) {
+  // Taken apart by name, because spreading a DOMRect copies nothing.
+  for (const { left, top, width, height } of [...boxes].sort((a, b) => a.top - b.top || a.left - b.left)) {
+    const box = { left, top, width, height };
     const line = lines.find(l => {
       const overlap = Math.min(l.top + l.height, box.top + box.height) - Math.max(l.top, box.top);
       const gap = Math.max(l.left, box.left) - Math.min(l.left + l.width, box.left + box.width);
       return overlap > Math.min(l.height, box.height) * 0.6 && gap < Math.max(l.height, box.height);
     });
     if (!line) {
-      lines.push({ ...box });
+      lines.push(box);
       continue;
     }
     const right = Math.max(line.left + line.width, box.left + box.width);

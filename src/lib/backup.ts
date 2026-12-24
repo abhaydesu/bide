@@ -3,6 +3,7 @@ import type { Unzipped } from 'fflate';
 import { BackupError, collectLibrary, mergeLibrary, parseLibrary, type LibraryData, type MergeSummary } from './library-data';
 import { getBookFile, markBackupDone } from './storage';
 import type { BookMetadata } from './storage';
+import { tellOtherTabs } from './tabs';
 
 export { BackupError };
 export type { MergeSummary as RestoreSummary };
@@ -32,12 +33,13 @@ export async function createFullBackup(): Promise<Blob> {
   json.push(strToU8(JSON.stringify(data, null, 2)), true);
 
   for (const book of data.books) {
+    if (book.notesOnly) continue;
     const file = await getBookFile(book);
     if (!file) {
       console.warn('Skipping book with missing file in backup:', book.id);
       continue;
     }
-    // EPUBs and PDFs are already compressed; store them as-is.
+    // Nearly every book is already compressed; store them as-is.
     const entry = new ZipPassThrough(bookPath(book));
     zip.add(entry);
     entry.push(new Uint8Array(await file.arrayBuffer()), true);
@@ -101,11 +103,13 @@ async function readBackupFile(file: File): Promise<{ data: LibraryData; files: U
 /** Adds a backup to this library. Nothing here is ever deleted, and things deleted since come back. */
 export async function restoreBackup(file: File): Promise<MergeSummary> {
   const { data, files } = await readBackupFile(file);
-  return mergeLibrary(data, {
+  const summary = await mergeLibrary(data, {
     readBook: async book => {
       const bytes = files?.[bookPath(book)];
       return bytes ? new Blob([bytes as BlobPart]) : null;
     },
     honorDeletions: false,
   });
+  tellOtherTabs();
+  return summary;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { isSupportedBookFile } from '../lib/books';
+import { isSupportedBookFile, UNSUPPORTED } from '../lib/books';
+import { whyNotAdded } from '../lib/room';
 import { addOrFindBook } from '../lib/storage';
 import { INCOMING_CACHE } from '../lib/pwa-constants';
 import '../bide.css';
@@ -67,7 +68,7 @@ export function OpenFiles() {
 
       const books = files.filter(isSupportedBookFile);
       if (books.length === 0) {
-        setError(files.length ? 'Bide opens EPUB and PDF files. Try another file.' : null);
+        setError(files.length ? UNSUPPORTED : null);
         if (!files.length) navigate('/library', { replace: true });
         return;
       }
@@ -77,7 +78,7 @@ export function OpenFiles() {
         navigate(added.length === 1 ? `/read/${added[0].id}` : '/library', { replace: true });
       } catch (err) {
         console.error('Failed to import opened files:', err);
-        setError('The book couldn’t be added. Check the file isn’t damaged and try again.');
+        setError(whyNotAdded(err));
       }
     };
 

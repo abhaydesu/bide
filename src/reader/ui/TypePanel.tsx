@@ -8,7 +8,8 @@ import { CloseLines, LongLines, MiddlingLines, NormalLines, OpenLines, ShortLine
 import { Panel } from './Panel';
 
 interface Props {
-  pdf: boolean;
+  /** Pages that are fixed, as in a comic, have no type to change and only one way to lay them out. */
+  kind: 'text' | 'pdf' | 'fixed';
   settings: ReaderSettings;
   /** What "auto" currently looks like. */
   themeId: ThemeChoice;
@@ -20,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function TypePanel({ pdf, settings, themeId, custom, onChange, onCustom, onAutoScroll, onFullScreen, onClose }: Props) {
+export function TypePanel({ kind, settings, themeId, custom, onChange, onCustom, onAutoScroll, onFullScreen, onClose }: Props) {
   // A phone has no room for two pages, or for a longer line.
   const roomy = innerWidth >= 700;
   const icon = { size: 20 };
@@ -32,7 +33,7 @@ export function TypePanel({ pdf, settings, themeId, custom, onChange, onCustom, 
 
   return (
     <Panel
-      title={pdf ? 'Page' : 'Type and page'}
+      title={kind === 'text' ? 'Type and page' : 'Page'}
       onClose={onClose}
       actions={onFullScreen && <IconButton label="Full screen" shortcut="F" icon={Expand} size={18} className="l-icon-btn" onClick={onFullScreen} />}
       compact
@@ -56,7 +57,7 @@ export function TypePanel({ pdf, settings, themeId, custom, onChange, onCustom, 
             <label>Text<input type="color" value={custom.text} onChange={e => onCustom({ ...custom, text: e.target.value })} /></label>
           </div>
         )}
-        {!pdf && (
+        {kind === 'text' && (
           <>
             <Choice
               label="Typeface"
@@ -94,9 +95,9 @@ export function TypePanel({ pdf, settings, themeId, custom, onChange, onCustom, 
             />
           </>
         )}
-        <Choice label="Layout" className="rdr-line" tips value={!roomy && settings.layout === 'double' ? 'single' : settings.layout} onChange={layout => onChange({ layout })} options={layouts} />
-        {pdf && <Stepper label="Zoom" value={settings.zoom} step={0.1} {...ZOOM} show={z => `${Math.round(z * 100)}%`} onChange={zoom => onChange({ zoom: Math.round(zoom * 10) / 10 })} />}
-        {settings.layout === 'scroll' && <button type="button" className="l-btn-quiet" onClick={onAutoScroll}><Play size={17} />Scroll by itself</button>}
+        {kind !== 'fixed' && <Choice label="Layout" className="rdr-line" tips value={!roomy && settings.layout === 'double' ? 'single' : settings.layout} onChange={layout => onChange({ layout })} options={layouts} />}
+        {kind === 'pdf' && <Stepper label="Zoom" value={settings.zoom} step={0.1} {...ZOOM} show={z => `${Math.round(z * 100)}%`} onChange={zoom => onChange({ zoom: Math.round(zoom * 10) / 10 })} />}
+        {kind !== 'fixed' && settings.layout === 'scroll' && <button type="button" className="l-btn-quiet" onClick={onAutoScroll}><Play size={17} />Scroll by itself</button>}
       </div>
     </Panel>
   );

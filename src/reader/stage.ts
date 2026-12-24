@@ -1,4 +1,8 @@
+import type { BookType } from '../lib/books';
 import type { Highlight, ReadingPosition } from '../lib/storage';
+import type { End } from './logic/adjust';
+import type { Ends, Move } from './logic/ends';
+import type { Note } from './logic/footnotes';
 import type { Sentence } from './logic/narrator';
 import type { ReaderSettings } from './logic/settings';
 import type { PageTheme } from './logic/themes';
@@ -32,7 +36,7 @@ export interface Box {
   height: number;
 }
 
-type HighlightPlace = Pick<Highlight, 'cfi_range' | 'pdf' | 'chapter'>;
+export type HighlightPlace = Pick<Highlight, 'cfi_range' | 'pdf' | 'chapter'>;
 
 /** Text that was selected, or a highlight that was tapped, and where on the screen it is. */
 export interface Selected {
@@ -40,6 +44,22 @@ export interface Selected {
   box: Box;
   place: HighlightPlace;
   highlight?: Highlight;
+  /** The sentence around it, and what language that's in. Not known in a PDF. */
+  sentence?: string;
+  language?: string;
+}
+
+/** A note that was asked for from the text, and where on the screen its number is. */
+export interface Footnote {
+  note: Note;
+  box: Box;
+  /** Where it is in the book. */
+  target: string;
+}
+
+export interface BookImage {
+  src: string;
+  alt: string;
 }
 
 interface SearchHit {
@@ -71,7 +91,15 @@ export interface StageHandle {
   showHits: (query: string) => void;
   /** Every word in the book. It reads all of it, a little at a time, so ask once. */
   countWords: (signal: AbortSignal) => Promise<number>;
+  /** Finds passages that came without a place, like highlights from a Kindle. A PDF can't. */
+  locate?: (passages: { id: string; text: string }[], signal: AbortSignal) => AsyncGenerator<{ id: string; place: HighlightPlace }>;
+  /** The first words on the page. */
+  firstWords: () => Promise<string>;
   clearSelection: () => void;
+  /** Where a highlight starts and ends on the screen. */
+  ends: (highlight: Highlight) => Ends;
+  /** The same highlight with one of its ends moved. Null when it can't go there, or already is. */
+  moveEnd: (highlight: Highlight, which: End, to: Move) => Selected | null;
   /** Scrolls down a little. False once there's nothing more. */
   scrollBy: (pixels: number) => boolean;
   /** The next chapter, for when scrolling stops at the end of one. */
@@ -86,15 +114,17 @@ export interface StageHandle {
 
 export interface StageProps {
   file: File;
+  type: BookType;
   start: ReadingPosition | null;
   settings: ReaderSettings;
   theme: PageTheme;
   highlights: Highlight[];
-  onReady: (book: { chapters: Chapter[]; chapterMarks: number[]; canListen: boolean }) => void;
+  onReady: (book: { chapters: Chapter[]; chapterMarks: number[]; canListen: boolean; fixed?: boolean; rtl?: boolean }) => void;
   onPlace: (place: Place) => void;
   onSelect: (selected: Selected | null) => void;
-  /** A tap on the page that didn't hit a link or a highlight, in window coordinates. */
-  onTap: (x: number, y: number) => void;
+  /** A tap on the page that didn't hit a link or a highlight, in window coordinates, and the picture it landed on. */
+  onTap: (x: number, y: number, image?: BookImage) => void;
+  onFootnote: (footnote: Footnote) => void;
   onKey: (event: KeyboardEvent) => void;
   onError: (message: string) => void;
   /** A link or search result was followed, so there's somewhere to go back to. */

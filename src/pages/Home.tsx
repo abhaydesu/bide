@@ -103,7 +103,7 @@ export function Home() {
         <section className="l-intro">
           <h1>Read your books in peace.</h1>
           <div>
-            <p>Bide is a free reader for EPUB and PDF. It opens in your browser, remembers your place, and never asks you to sign in.</p>
+            <p>Bide is a free reader for EPUB, PDF, Kindle files and comics. It opens in your browser, remembers your place, and never asks you to sign in.</p>
             {openButton}
           </div>
         </section>

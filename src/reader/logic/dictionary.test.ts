@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lookUp, wordFrom } from './dictionary';
+import { languageCode, lookUp, wordFrom } from './dictionary';
 
 const entry = (...definitions: string[]) => ({ en: [{ partOfSpeech: 'Noun', language: 'English', definitions: definitions.map(definition => ({ definition })) }] });
 const server = (pages: Record<string, unknown>) =>
@@ -16,17 +16,24 @@ describe('wordFrom', () => {
 describe('lookUp', () => {
   it('gives plain-text meanings', async () => {
     const get = server({ tide: entry('The <a href="/wiki/x">rise</a> &amp; fall of the sea.', '', '<style>x</style>A stream.') });
-    expect(await lookUp('tide', get)).toEqual({ word: 'tide', parts: [{ part: 'Noun', meanings: ['The rise & fall of the sea.', 'A stream.'] }] });
+    expect(await lookUp('tide', 'en', get)).toEqual({ word: 'tide', language: 'English', parts: [{ part: 'Noun', meanings: ['The rise & fall of the sea.', 'A stream.'] }] });
   });
   it('tries lowercase for a word that starts a sentence', async () => {
-    expect((await lookUp('Tide', server({ tide: entry('The sea.') })))?.word).toBe('tide');
+    expect((await lookUp('Tide', 'en', server({ tide: entry('The sea.') })))?.word).toBe('tide');
   });
   it('goes from an inflected form to the word itself', async () => {
-    const found = await lookUp('boats', server({ boats: entry('plural of <a>boat</a>'), boat: entry('A small ship.') }));
+    const found = await lookUp('boats', 'en', server({ boats: entry('plural of <a>boat</a>'), boat: entry('A small ship.') }));
     expect(found).toMatchObject({ word: 'boat', parts: [{ meanings: ['A small ship.'] }] });
   });
+  it('goes by the language of the book, then English', async () => {
+    const pages = { chat: { ...entry('A talk.'), fr: [{ partOfSpeech: 'Noun', language: 'French', definitions: [{ definition: 'cat' }] }] }, tide: entry('The sea.') };
+    expect(await lookUp('chat', 'fr', server(pages))).toMatchObject({ language: 'French', parts: [{ meanings: ['cat'] }] });
+    expect(await lookUp('chat', 'en', server(pages))).toMatchObject({ language: 'English', parts: [{ meanings: ['A talk.'] }] });
+    expect(await lookUp('tide', 'fr', server(pages))).toMatchObject({ language: 'English' });
+    expect(['fr-CA', 'pt_BR', 'EN', undefined, ''].map(languageCode)).toEqual(['fr', 'pt', 'en', 'en', 'en']);
+  });
   it('answers null when there’s no such word, and fails when offline', async () => {
-    expect(await lookUp('xyzzyq', server({}))).toBeNull();
-    await expect(lookUp('tide', vi.fn().mockRejectedValue(new TypeError('offline')))).rejects.toThrow();
+    expect(await lookUp('xyzzyq', 'en', server({}))).toBeNull();
+    await expect(lookUp('tide', 'en', vi.fn().mockRejectedValue(new TypeError('offline')))).rejects.toThrow();
   });
 });

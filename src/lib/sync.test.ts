@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { epubFile } from '../test/make-epub';
 import { switchDevice } from '../test/setup';
 import {
-  createCustomList, deleteBook, deleteCustomList, getAllBookMetadata, getBookById, getCustomLists, getHighlights, getReadingGoal, getReadingLog, getReadingPosition, logReading,
-  putHighlight, removeHighlight, saveBook, saveReadingPosition, setReadingGoal, updateBookMetadataDetails, updateBookProgress, updateBookStatus, updateCustomListBooks,
+  addBookmark, createCustomList, deleteBook, deleteCustomList, getAllBookMetadata, getBookById, getBookmarks, getCustomLists, getHighlights, getReadingGoal, getReadingLog, getReadingPosition, getSavedWords, logReading,
+  putHighlight, removeBookmark, removeHighlight, removeWord, saveBook, saveReadingPosition, saveWord, setReadingGoal, updateBookMetadataDetails, updateBookProgress, updateBookStatus, updateCustomListBooks,
 } from './storage';
 import type { Highlight } from './storage';
 import { syncWith, type SyncFolder } from './sync';
@@ -84,6 +84,33 @@ describe('keeping two devices in step through a folder', () => {
     await sync('b');
     await sync('a');
     expect((await getHighlights(book.id)).map(h => [h.id, h.note])).toEqual([['h2', 'From b']]);
+  });
+
+  it('passes on bookmarks, and taking them away', async () => {
+    const book = await on('a', () => saveBook(epubFile()));
+    const marks = [1, 2].map(n => ({ id: `m${n}`, book_id: book.id, position: `epubcfi(/6/${n * 2}!/4/2)`, created_at: new Date().toISOString() }));
+    for (const m of marks) await addBookmark(m);
+    await sync('a');
+    await sync('b');
+    const there = (await getAllBookMetadata())[0].id;
+    expect((await getBookmarks(there)).map(b => b.id).sort()).toEqual(['m1', 'm2']);
+    await tick();
+    await removeBookmark(marks[0]);
+    await sync('b');
+    await sync('a');
+    expect((await getBookmarks(book.id)).map(b => b.id)).toEqual(['m2']);
+  });
+
+  it('passes on saved words, and taking them away', async () => {
+    await on('a', () => saveWord({ id: 'en:quay', word: 'quay', language: 'en', meaning: 'A wharf.', created_at: new Date().toISOString() }));
+    await sync('a');
+    await sync('b');
+    expect((await getSavedWords()).map(w => w.word)).toEqual(['quay']);
+    await tick();
+    await removeWord('en:quay');
+    await sync('b');
+    await sync('a');
+    expect(await getSavedWords()).toEqual([]);
   });
 
   it('passes on a deleted book, unless it was read elsewhere since', async () => {

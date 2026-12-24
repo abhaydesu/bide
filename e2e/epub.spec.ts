@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { FakeBook } from '../src/test/make-epub';
 import { inBook, NOVEL, openEpub, pageNumber, ready, selectInBook, watchErrors } from './helpers';
 
 test.describe('reading', () => {
@@ -18,6 +19,26 @@ test.describe('reading', () => {
     await ready(page);
     await expect.poll(() => pageNumber(page)).toBe(at);
     expect(errors).toEqual([]);
+  });
+
+  test('turns a page for every press, however quick', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 500 }); // one small page at a time, so there are plenty
+    await openEpub(page);
+    await page.waitForTimeout(400);
+    const turns = () => page.evaluate(() => (window as unknown as { turns: number }).turns);
+    await page.evaluate(() => {
+      Object.assign(window, { turns: 0 });
+      document.querySelector('foliate-view')!.addEventListener('relocate', e => {
+        const { cfi } = (e as CustomEvent).detail;
+        const seen = window as unknown as { turns: number; at?: string };
+        if (seen.at !== cfi) seen.turns += 1;
+        seen.at = cfi;
+      });
+      for (let i = 0; i < 9; i++) setTimeout(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })), i * 40);
+    });
+    await expect.poll(turns).toBe(9);
+    await page.waitForTimeout(400);
+    expect(await turns()).toBe(9);
   });
 
   test('goes to a chapter, and back to where you were', async ({ page }) => {
@@ -57,7 +78,7 @@ test.describe('reading', () => {
       await page.waitForTimeout(120);
     }
     await next.click();
-    await expect.poll(() => inBook(page, doc => doc.querySelector('h1')!.textContent)).toBe('Slack Water');
+    await expect.poll(() => inBook(page, doc => doc.querySelector('h1')?.textContent)).toBe('Slack Water');
   });
 
   test('jumps from chapter to chapter mid-scroll without falling over', async ({ page }) => {
@@ -172,6 +193,19 @@ test.describe('marking', () => {
     await page.getByRole('button', { name: 'Look up' }).click();
     await expect(page.getByText('A wharf.')).toBeVisible();
     expect(asked).toBe('https://en.wiktionary.org/api/rest_v1/page/definition/quay');
+
+    // And keeps it, with the sentence it was in.
+    await page.getByRole('button', { name: 'Save word' }).click();
+    await expect(page.getByRole('button', { name: 'Remove from your words' })).toBeVisible();
+    await page.goto('/library?view=notes');
+    const word = page.getByRole('list', { name: 'Saved words' }).getByRole('listitem');
+    await expect(word).toContainText('A wharf.');
+    await expect(word.locator('.lib-word-met')).toHaveText('Nobody on the quay said a word about it.');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save for Anki' }).click();
+    expect(await readFile(await (await download).path(), 'utf8')).toContain('Nobody on the <b>quay</b> said a word about it.\tA wharf.');
+    await word.getByRole('button', { name: 'Remove' }).click();
+    await expect(page.getByRole('heading', { name: 'No notes yet' })).toBeVisible();
   });
 
   test('lines up everything in the menu, however many things it offers', async ({ page }) => {
@@ -290,6 +324,8 @@ test.describe('icons', () => {
     await openEpub(page);
     await page.locator('.rdr-back').focus();
     await page.keyboard.press('Tab');
+    await expect(page.locator('.l-tip')).toHaveText('Bookmark this pageB');
+    await page.keyboard.press('Tab');
     await expect(page.locator('.l-tip')).toHaveText('ContentsC');
     await page.keyboard.press('Tab');
     await expect(page.locator('.l-tip')).toHaveText('NotesN');
@@ -322,4 +358,84 @@ test('text has the reading cursor, marked or not', async ({ page }) => {
   await openEpub(page);
   const cursor = () => inBook(page, doc => doc.defaultView!.getComputedStyle(doc.querySelector('p')!).cursor);
   expect(['auto', 'text']).toContain(await cursor());
+});
+
+test('keeps a bookmark, whatever size the type is', async ({ page }) => {
+  await openEpub(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => pageNumber(page)).toBeGreaterThan(1);
+  await page.waitForTimeout(700); // until the last turn is over
+  const at = await pageNumber(page);
+  const button = page.getByRole('button', { name: 'Bookmark this page' });
+  const marked = page.getByRole('button', { name: 'Remove bookmark' });
+  await page.keyboard.press('b');
+  await expect(marked).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(300); // to be written down
+  await page.reload();
+  await ready(page);
+  await page.keyboard.press('a');
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Text size: more' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  const notes = page.getByRole('dialog', { name: 'Notes' });
+  await expect(notes.getByRole('list', { name: 'Bookmarks' })).toContainText(`Page ${at}`);
+  await notes.getByRole('list', { name: 'Bookmarks' }).getByRole('button').first().click();
+  await page.keyboard.press('Escape');
+  await expect(marked).toBeVisible();
+  await page.keyboard.press('b');
+  await expect(button).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(notes.getByRole('list', { name: 'Bookmarks' })).toBeHidden();
+});
+
+test.describe('notes in the book and pictures', () => {
+  const WITH_NOTES: FakeBook = {
+    chapters: [
+      { title: 'One', body: `<p id="r1">The boats lay on their sides.<sup><a href="c1.xhtml#n1">1</a></sup> Nobody spoke. See <a href="c1.xhtml#top">the notes</a>.</p>
+        <p><img alt="A chart of the bay" style="width:300px;height:200px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" /></p>${'<p>The tide went out before anyone was awake.</p>'.repeat(120)}` },
+      { title: 'Notes', body: '<p id="top">All of them.</p><ol><li id="n1"><p>As in <i>Persuasion</i>, volume two. <a href="c0.xhtml#r1">↩</a></p></li></ol>' },
+    ],
+  };
+  const chapter = (page: Page) => inBook(page, doc => doc.querySelector('h1')?.textContent);
+
+  test('shows a footnote without leaving the page', async ({ page }) => {
+    await openEpub(page, WITH_NOTES);
+    await inBook(page, doc => doc.querySelector<HTMLElement>('sup a')!.click());
+    const note = page.getByRole('dialog', { name: 'Footnote' });
+    await expect(note.locator('p')).toHaveText('As in Persuasion, volume two.');
+    await expect(note.locator('em')).toHaveText('Persuasion');
+    expect(await chapter(page)).toBe('One');
+    await page.keyboard.press('Escape');
+    await expect(note).toBeHidden();
+    await inBook(page, doc => doc.querySelector<HTMLElement>('sup a')!.click());
+    await note.getByRole('button', { name: 'Go to this note' }).click();
+    await expect.poll(() => chapter(page)).toBe('Notes');
+    await page.getByRole('button', { name: 'Back to page 1' }).click();
+    await expect.poll(() => chapter(page)).toBe('One');
+  });
+
+  test('other links still go where they lead', async ({ page }) => {
+    await openEpub(page, WITH_NOTES);
+    await inBook(page, doc => doc.querySelector<HTMLElement>('p > a')!.click());
+    await expect.poll(() => chapter(page)).toBe('Notes');
+    await expect(page.getByRole('dialog', { name: 'Footnote' })).toBeHidden();
+  });
+
+  test('opens a picture on the whole screen, and up close', async ({ page }) => {
+    await openEpub(page, WITH_NOTES);
+    const at = await inBook(page, doc => {
+      const [img, frame] = [doc.querySelector('img')!, doc.defaultView!.frameElement!].map(el => el.getBoundingClientRect());
+      return { x: frame.left + img.left + img.width / 2, y: frame.top + img.top + img.height / 2 };
+    });
+    await page.mouse.click(at.x, at.y);
+    const picture = page.getByRole('dialog', { name: 'A chart of the bay' });
+    const width = async () => (await picture.locator('img').boundingBox())!.width;
+    const before = await width();
+    await picture.locator('img').click();
+    await expect.poll(width).toBeGreaterThan(before * 1.5);
+    await page.keyboard.press('Escape');
+    await expect(picture).toBeHidden();
+  });
 });

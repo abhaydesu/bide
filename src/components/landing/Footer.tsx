@@ -15,7 +15,7 @@ export function Footer({ night, onToggleTheme, onOpenBook }: Props) {
       <div className="l-foot-main">
         <div className="l-foot-about">
           <p className="l-mark"><span aria-hidden className="l-mark-icon" />bide</p>
-          <p>A free, open-source reader for EPUB and PDF. Your books stay on your device.</p>
+          <p>A free, open-source reader for EPUB, PDF, Kindle files and comics. Your books stay on your device.</p>
           <div role="group" aria-label="Time of day" className="l-foot-time">
             <button type="button" aria-pressed={!night} onClick={() => night && onToggleTheme()}><Sun size={16} />Day</button>
             <button type="button" aria-pressed={night} onClick={() => !night && onToggleTheme()}><Moon size={16} />Night</button>

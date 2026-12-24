@@ -32,6 +32,7 @@ function comparePlaces(a: Highlight, b: Highlight): number {
       // Not a place this version understands. Fall through to when it was made.
     }
   }
+  if (a.location !== undefined && b.location !== undefined) return a.location - b.location;
   return a.created_at.localeCompare(b.created_at);
 }
 

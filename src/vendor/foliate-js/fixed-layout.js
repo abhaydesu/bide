@@ -249,6 +249,12 @@ export class FixedLayout extends HTMLElement {
             ? spread.left ?? spread.right : spread.right ?? spread.left)
         return this.book.sections.indexOf(section)
     }
+    // bide: whether the last page is showing. Held upright, a spread shows one page and then the other.
+    get atEnd() {
+        if (this.#index !== this.#spreads.length - 1) return false
+        const [side, second] = this.rtl ? ['left', this.#left] : ['right', this.#right]
+        return !this.#portrait || !!this.#center || this.#side === side || !second || !!second.blank
+    }
     #reportLocation(reason) {
         this.dispatchEvent(new CustomEvent('relocate', { detail:
             { reason, range: null, index: this.index, fraction: 0, size: 1 } }))

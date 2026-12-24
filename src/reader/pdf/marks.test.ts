@@ -16,6 +16,15 @@ describe('toPlaces', () => {
   it('splits a selection that runs over two pages', () => {
     expect(toPlaces([box(150, 980, 50, 15), box(150, 1030, 50, 15)], pages).map(p => p.page)).toEqual([1, 2]);
   });
+  it('takes the boxes a browser gives, whose sides can’t be copied by spreading', () => {
+    class Rect {
+      get left() { return 150; }
+      get top() { return 100; }
+      get width() { return 250; }
+      get height() { return 20; }
+    }
+    expect(toPlaces([new Rect()], pages)).toEqual([{ page: 1, rects: [[0.1, 0.1, 0.5, 0.02]] }]);
+  });
   it('ignores empty boxes and ones outside every page', () => {
     expect(toPlaces([box(150, 100, 0, 20), box(0, 5000, 10, 10)], pages)).toEqual([]);
   });

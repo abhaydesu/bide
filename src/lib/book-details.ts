@@ -1,4 +1,5 @@
-import { openArchive } from './epub-archive';
+import type { EngineType } from '../reader/epub/open-book';
+import type { BookType } from './books';
 import { titleFromFirstPage, usableTitle } from './pdf-title';
 
 export interface BookDetails {
@@ -41,21 +42,23 @@ function plain(value: unknown): string | undefined {
   return typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() || undefined : undefined;
 }
 
-async function readEpub(file: File): Promise<BookDetails> {
-  const { EPUB } = await import('../vendor/foliate-js/epub.js');
-  const book = await new EPUB(openArchive(new Uint8Array(await file.arrayBuffer()))).init();
+async function readBook(file: File, type: EngineType): Promise<BookDetails> {
+  const { openBook } = await import('../reader/epub/open-book');
+  const book = await openBook(file, type);
   const authors = [book.metadata.author ?? []].flat().map(a => plain(typeof a === 'string' ? a : a.name)).filter(Boolean);
-  const cover = await book.getCover().catch(() => null);
-  return {
+  const cover = await Promise.resolve(book.getCover()).catch(() => null);
+  const details = {
     title: plain(book.metadata.title),
     author: authors.join(', ') || undefined,
     coverImage: cover ? await shrink(cover).catch(() => undefined) : undefined,
   };
+  book.destroy?.();
+  return details;
 }
 
 async function readPdf(file: File): Promise<BookDetails> {
-  const { pdfjs } = await import('./pdfjs');
-  const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+  const { pdfjs, PDF_OPTIONS } = await import('./pdfjs');
+  const task = pdfjs.getDocument({ data: await file.arrayBuffer(), ...PDF_OPTIONS });
   try {
     const pdf = await task.promise;
     const [{ info }, page] = await Promise.all([pdf.getMetadata(), pdf.getPage(1)]);
@@ -75,9 +78,9 @@ async function readPdf(file: File): Promise<BookDetails> {
 }
 
 /** Title, author and cover from inside the file. Empty if the file won't say. */
-export async function readBookDetails(file: File, type: 'epub' | 'pdf'): Promise<BookDetails> {
+export async function readBookDetails(file: File, type: BookType): Promise<BookDetails> {
   try {
-    return await (type === 'epub' ? readEpub(file) : readPdf(file));
+    return await (type === 'pdf' ? readPdf(file) : readBook(file, type));
   } catch (err) {
     console.warn('Couldn’t read this book’s details:', err);
     return {};

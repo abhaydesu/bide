@@ -1,12 +1,15 @@
+import { FORMATS } from './books';
+import { mergeBookmarks } from './bookmarks';
 import { mergeHighlights } from './highlights';
 import { PREFERENCE_PREFIX, renamePreferences } from './preferences';
 import { mergeLogs, type ReadingLog } from './reading-log';
+import { mergeWords } from './saved-words';
 import {
-  exclusively, getAllBookMetadata, getBooksWithCovers, getCustomLists, getDeletions, getHighlights, getManualFinishedCount, getReadingActivity,
-  getReadingGoal, getReadingGoalSetAt, getReadingLog, getReadingPosition, sameFile, saveAllBookMetadata, saveCustomLists, saveHighlights,
-  saveReadingPosition, setDeletions, setManualFinishedCount, setReadingActivity, setReadingGoal, setReadingLog, storeBookFile, removeBookData,
+  exclusively, getAllBookMetadata, getBookmarks, getBooksWithCovers, getCustomLists, getDeletions, getHighlights, getManualFinishedCount, getReadingActivity,
+  getReadingGoal, getReadingGoalSetAt, getReadingLog, getReadingPosition, getSavedWords, sameFile, saveAllBookMetadata, saveBookmarks, saveCustomLists, saveHighlights,
+  saveReadingPosition, setDeletions, setManualFinishedCount, setReadingActivity, setReadingGoal, setReadingLog, setSavedWords, storeBookFile, removeBookData,
 } from './storage';
-import type { BookMetadata, CustomList, Highlight, ReadingPosition } from './storage';
+import type { BookMetadata, Bookmark, CustomList, Highlight, ReadingPosition, SavedWord } from './storage';
 
 export const FORMAT = 'bide-backup';
 const OLD_FORMAT = 'lexiq-backup';
@@ -21,6 +24,8 @@ export interface LibraryData {
   books: BookMetadata[];
   highlights: Record<string, Highlight[]>;
   positions: Record<string, ReadingPosition>;
+  /** Missing from backups made before there were bookmarks. */
+  bookmarks?: Record<string, Bookmark[]>;
   activity: Record<string, number>;
   /** Missing from backups made before bide counted words. */
   log?: ReadingLog;
@@ -28,6 +33,7 @@ export interface LibraryData {
   readingGoalSetAt?: number;
   manualFinishedCount: number;
   customLists: CustomList[];
+  words?: SavedWord[];
   deletions?: Record<string, number>;
   /** Reader and app preferences that live in localStorage (theme, fonts, layout). */
   preferences: Record<string, string>;
@@ -72,10 +78,12 @@ export async function collectLibrary(kind: LibraryData['kind']): Promise<Library
   const books = await (kind === 'full' ? getBooksWithCovers() : getAllBookMetadata());
   const highlights: LibraryData['highlights'] = {};
   const positions: LibraryData['positions'] = {};
+  const bookmarks: LibraryData['bookmarks'] = {};
   for (const book of books) {
-    const [marks, position] = await Promise.all([getHighlights(book.id), getReadingPosition(book.id)]);
+    const [marks, position, places] = await Promise.all([getHighlights(book.id), getReadingPosition(book.id), getBookmarks(book.id)]);
     if (marks.length) highlights[book.id] = marks;
     if (position !== null) positions[book.id] = position;
+    if (places.length) bookmarks[book.id] = places;
   }
   return {
     format: FORMAT,
@@ -85,12 +93,14 @@ export async function collectLibrary(kind: LibraryData['kind']): Promise<Library
     books: kind === 'notes' ? books.map(({ coverImage: _, ...rest }) => rest) : books,
     highlights,
     positions,
+    bookmarks,
     activity: await getReadingActivity(),
     log: await getReadingLog(),
     readingGoal: await getReadingGoal(),
     readingGoalSetAt: await getReadingGoalSetAt(),
     manualFinishedCount: await getManualFinishedCount(),
     customLists: await getCustomLists(),
+    words: await getSavedWords(),
     deletions: await getDeletions(),
     preferences: readPreferences(),
   };
@@ -159,12 +169,12 @@ export function mergeLibrary(data: LibraryData, { readBook, honorDeletions }: Me
       }
       const wasDeleted = deleted(`book:${sameFile(book)}`, touchedAt(book));
       if (honorDeletions && wasDeleted) continue;
-      const file = await readBook(book);
-      if (!file) {
+      const file = book.notesOnly ? null : await readBook(book);
+      if (!file && !book.notesOnly) {
         summary.booksSkipped++;
         continue;
       }
-      await storeBookFile(book.id, file.slice(0, file.size, book.type === 'epub' ? 'application/epub+zip' : 'application/pdf'));
+      if (file) await storeBookFile(book.id, file.slice(0, file.size, FORMATS[book.type]?.mime));
       library.push({ ...book, detailsRead: !!book.coverImage, ...(wasDeleted ? { changedAt: now } : {}) });
       localId.set(book.id, book.id);
       theirPlace.add(book.id);
@@ -197,6 +207,20 @@ export function mergeLibrary(data: LibraryData, { readBook, honorDeletions }: Me
       }
     }
 
+    // ── Bookmarks ──
+    for (const [theirs, mine] of localId) {
+      if (!kept.has(mine)) continue;
+      const before = await getBookmarks(mine);
+      const known = new Set(before.map(b => b.id));
+      const incoming = (data.bookmarks?.[theirs] ?? []).map(b => ({
+        ...b,
+        book_id: mine,
+        ...(!honorDeletions && !known.has(b.id) && deletions[`bookmark:${b.id}`] ? { created_at: new Date(now).toISOString() } : {}),
+      }));
+      const after = mergeBookmarks(before, incoming, honorDeletions ? deletions : {});
+      if (after.length !== before.length) await saveBookmarks(mine, after);
+    }
+
     // ── Lists ──
     let lists = await getCustomLists();
     for (const list of data.customLists ?? []) {
@@ -212,6 +236,13 @@ export function mergeLibrary(data: LibraryData, { readBook, honorDeletions }: Me
     }
     if (honorDeletions) lists = lists.filter(l => !deleted(`list:${l.id}`, l.changedAt ?? 0));
     await saveCustomLists(lists);
+
+    // ── Words ──
+    const words = await getSavedWords();
+    const known = new Set(words.map(w => w.id));
+    const incoming = (data.words ?? []).map(w =>
+      (!honorDeletions && !known.has(w.id) && deletions[`word:${w.id}`] ? { ...w, created_at: new Date(now).toISOString() } : w));
+    if (incoming.length || honorDeletions) await setSavedWords(mergeWords(words, incoming, honorDeletions ? deletions : {}));
 
     // ── Reading days and goal ──
     // Two devices can't tell how much of a day they share, so keep the larger count rather than add them up.

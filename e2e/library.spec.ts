@@ -21,9 +21,9 @@ test('finds, filters and sorts books, and keeps that in the address', async ({ p
   await addThree(page);
   await page.getByLabel('Sort by').selectOption('Author');
   await expect.poll(() => shown(page)).toEqual(['Emma', 'Zadig', 'The Waves']);
-  await page.getByRole('searchbox').fill('woolf');
+  await page.getByRole('searchbox', { name: 'Search books' }).fill('woolf');
   await expect.poll(() => shown(page)).toEqual(['The Waves']);
-  await page.getByRole('searchbox').fill('tolstoy');
+  await page.getByRole('searchbox', { name: 'Search books' }).fill('tolstoy');
   await expect(page.getByText('No books match “tolstoy”.')).toBeVisible();
   await page.getByRole('button', { name: 'Show all books' }).click();
   await page.getByRole('button', { name: 'Options for Emma' }).click();
@@ -177,7 +177,7 @@ test('gathers notes from every book, and opening one doesn’t lose your place',
   await page.getByRole('link', { name: 'Keep reading' }).click();
   await ready(page);
   await expect.poll(() => pageNumber(page)).toBe(place);
-  await expect.poll(() => inBook(page, d => d.querySelector('h1')!.textContent)).toBe('High Tide');
+  await expect.poll(() => inBook(page, d => d.querySelector('h1')?.textContent)).toBe('High Tide');
 });
 
 test('a backup restores everything', async ({ page }) => {
@@ -277,4 +277,43 @@ test('a library from when bide was called lexiq is still there', async ({ page }
   await expect(page.locator('html')).toHaveClass('dark');
   await page.goto('/library?view=notes');
   await expect(page.getByText('sleeping dogs')).toBeVisible();
+});
+
+test('a book added in one tab shows up in another', async ({ page, context }) => {
+  await addThree(page);
+  const other = await context.newPage();
+  await other.goto('/library');
+  await other.setInputFiles('input[type=file]', file('Middlemarch', 'George Eliot'));
+  await ready(other);
+  await page.bringToFront();
+  await expect(page.locator('.lib-grid li')).toHaveCount(4);
+});
+
+test('thousands of notes only draw the ones near the screen', async ({ page }) => {
+  await addThree(page);
+  await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>(done => { const open = indexedDB.open('localforage'); open.onsuccess = () => done(open.result); });
+    const change = database.transaction('keyvaluepairs', 'readwrite');
+    const saved = change.objectStore('keyvaluepairs');
+    const list = saved.get('bide_library_metadata');
+    list.onsuccess = () => {
+      for (const { id } of list.result as { id: string }[]) {
+        saved.put(Array.from({ length: 700 }, (_, i) => ({
+          id: `${id}-${i}`, book_id: id, cfi_range: `epubcfi(/6/2!/4/${i * 2 + 2}/1:0)`, text: `Line ${i} of this book`, color: '#f6cf57', created_at: '2026-01-01T00:00:00.000Z',
+        })), `bide_highlights_${id}`);
+      }
+    };
+    await new Promise(done => { change.oncomplete = done; });
+    database.close();
+  });
+  await page.goto('/library?view=notes');
+  const notes = page.locator('.rdr-notes li');
+  await expect(notes.first()).toBeVisible();
+  const atFirst = await notes.count();
+  expect(atFirst).toBeLessThan(200);
+  await notes.last().scrollIntoViewIfNeeded();
+  await expect.poll(() => notes.count()).toBeGreaterThan(atFirst);
+  // One from the very end can still be found.
+  await page.getByRole('searchbox').fill('line 699');
+  await expect(notes).toHaveCount(3);
 });

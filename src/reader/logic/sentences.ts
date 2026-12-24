@@ -55,15 +55,26 @@ export function splitSentences(text: string, language: string): Span[] {
     .flatMap(s => breakUp(text, s));
 }
 
-const SKIP = 'script, style, rt, rp, sup:has(a), [aria-hidden="true"], [hidden], nav';
-const BLOCK = /^(address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|ol|p|pre|section|table|td|th|tr|ul)$/i;
+/** Not part of what a page says: furigana, note numbers, and what's hidden. */
+export const SKIP = 'script, style, rt, rp, sup:has(a), [aria-hidden="true"], [hidden], nav';
+export const BLOCK = /^(address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|ol|p|pre|section|table|td|th|tr|ul)$/i;
 
-/** The text of a page as it would be read out, and a way back from places in it to places on the page. */
-export function readableText(root: Document | Element): { text: string; toRange: (start: number, end: number) => Range } {
+export interface Readable {
+  text: string;
+  /** From places in the text to places on the page. */
+  toRange: (start: number, end: number) => Range;
+  /** And back. Somewhere that isn't read out, it's where the text goes on. */
+  toOffset: (node: Node, offset: number) => number;
+}
+
+/** The text of a page as it would be read out, and a way between places in it and places on the page. */
+export function readableText(root: Document | Element): Readable {
   const pieces: { node: Text; at: number }[] = [];
   let text = '';
+  let endsLine = true; // at the start too, where a line break would say nothing
   const newLine = () => {
-    if (text && !text.endsWith('\n')) text += '\n';
+    if (!endsLine) text += '\n';
+    endsLine = true;
   };
   const visit = (node: Node) => {
     if (node.nodeType === 3 || node.nodeType === 4) {
@@ -71,6 +82,7 @@ export function readableText(root: Document | Element): { text: string; toRange:
       // Line breaks in the source are only spaces on the page. Same length, so places still match.
       pieces.push({ node: node as Text, at: text.length });
       text += value.replace(/\s/g, ' ');
+      if (value) endsLine = false;
       return;
     }
     if (node.nodeType !== 1 || (node as Element).matches(SKIP)) return;
@@ -100,6 +112,19 @@ export function readableText(root: Document | Element): { text: string; toRange:
       range.setStart(...locate(start, false));
       range.setEnd(...locate(end, true));
       return range;
+    },
+    toOffset: (node, offset) => {
+      const own = pieces.find(p => p.node === node);
+      if (own) return own.at + offset;
+      const inside = node.childNodes[offset]; // undefined at the very end of an element
+      const from = inside ?? node;
+      const next = pieces.find(p => {
+        const place = from.compareDocumentPosition(p.node);
+        // Inside what's asked about is far enough, unless it's the end of it that's asked about.
+        if (place & 16) return !!inside;
+        return p.node === from || !!(place & 4);
+      });
+      return next?.at ?? text.length;
     },
   };
 }

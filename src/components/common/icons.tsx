@@ -100,6 +100,7 @@ export const Share = icon({ body: 'M5 11h14v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z', l
 export const FileDown = icon({ body: PAGE, line: `${FOLD}M10.5 11v6.5${chevron(10.5, 16.25, 2.75, 2.5, 'down')}` });
 export const Folder = icon({ body: FOLDER, line: 'M6.5 11h11' });
 export const FolderSync = icon({ body: FOLDER, line: 'M14.9 15.4a3 3 0 1 1-.4-3.2M14.9 10.4v2.1h-2.1' });
+export const Cloud = icon({ body: 'M7 19.5a4.75 4.75 0 0 1-.9-9.41 6.25 6.25 0 0 1 12.1 1.52A4 4 0 0 1 17.5 19.5z', line: `M12 17v-4.5${chevron(12, 13.25, 2.5, 2.25, 'up')}` });
 export const Archive = icon({ body: `M4.5 8.5h15V17a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4z${squircle(2.75, 3, 18.5, 5.5, 2)}`, line: `M12 18v-5.5${chevron(12, 13.25, 2.5, 2.25, 'up')}` });
 export const Drive = icon({ body: squircle(3, 13.5, 18, 7.5, 3), line: `M12 3v7${chevron(12, 9, 3.25, 3, 'down')}M16.5 17.25h.01`, faint: 'M7 17.25h4' });
 export const PlusSquare = icon({ body: SQUARE, line: 'M12 8.5v7M8.5 12h7' });

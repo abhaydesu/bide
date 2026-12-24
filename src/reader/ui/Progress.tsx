@@ -6,6 +6,8 @@ interface Props {
   place: Place;
   /** Where chapters start, from 0 to 1. */
   marks: number[];
+  /** Whether the book starts on the right. */
+  rtl: boolean;
   /** The page someone jumped from, if they might want to return. */
   cameFrom: number | null;
   onGo: (fraction: number) => void;
@@ -22,7 +24,7 @@ function timeLeft(minutes: number | undefined): string {
   return `${hours} hr ${Math.round(minutes % 60)} min left in chapter`;
 }
 
-export function Progress({ place, marks, cameFrom, onGo, onBack }: Props) {
+export function Progress({ place, marks, rtl, cameFrom, onGo, onBack }: Props) {
   const [dragging, setDragging] = useState<number | null>(null);
   const at = dragging ?? place.fraction;
   const pageAt = Math.max(1, Math.round(at * place.pages));
@@ -34,8 +36,8 @@ export function Progress({ place, marks, cameFrom, onGo, onBack }: Props) {
 
   return (
     <div className="rdr-progress">
-      <div className="rdr-track" style={{ ['--at' as string]: at }}>
-        {marks.length <= MOST_MARKS && marks.map(m => <i key={m} style={{ left: `${m * 100}%` }} />)}
+      <div className="rdr-track" dir={rtl ? 'rtl' : undefined} style={{ ['--at' as string]: at }}>
+        {marks.length <= MOST_MARKS && marks.map(m => <i key={m} style={{ insetInlineStart: `${m * 100}%` }} />)}
         <input
           type="range"
           min={0}
@@ -53,7 +55,7 @@ export function Progress({ place, marks, cameFrom, onGo, onBack }: Props) {
             e.stopPropagation();
             // Half a thousandth of a book is too small a step for a key.
             e.preventDefault();
-            const by = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 0.01 : -0.01;
+            const by = e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') || e.key === 'ArrowUp' ? 0.01 : -0.01;
             setDragging(Math.min(1, Math.max(0, at + by)));
           }}
         />

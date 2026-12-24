@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openEpub, pageNumber, watchErrors } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { ARABIC, howFar, openEpub, pageNumber, placeOf, selectInBook, VERTICAL, watchErrors } from './helpers';
 
 test('a tap at the side turns the page and a tap in the middle brings the controls', async ({ page }) => {
   const errors = watchErrors(page);
@@ -88,4 +88,68 @@ test('holding an icon says what it is without pressing it', async ({ page }) => 
   await button.tap();
   await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible();
   await expect(page.locator('.l-tip')).toHaveCount(0);
+});
+
+test('a page can be bookmarked with a thumb', async ({ page }) => {
+  await openEpub(page);
+  const { width, height } = page.viewportSize()!;
+  if (!(await page.locator('.rdr').getAttribute('data-controls'))) await page.touchscreen.tap(width / 2, height / 2);
+  await expect(page.locator('.rdr')).toHaveAttribute('data-controls', 'true');
+  await page.locator('.rdr-bookmark').tap();
+  await expect(page.locator('.rdr-bookmark')).toHaveAttribute('aria-pressed', 'true');
+});
+
+/** Moves one finger across the screen. */
+async function swipe(page: Page, from: [number, number], to: [number, number]) {
+  const finger = await page.context().newCDPSession(page);
+  const at = (i: number) => [{ x: from[0] + (to[0] - from[0]) * i, y: from[1] + (to[1] - from[1]) * i }];
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let i = 1; i <= 8; i++) {
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i / 8) });
+    await page.waitForTimeout(16);
+  }
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+for (const [what, book] of [['Arabic', ARABIC], ['vertical Japanese', VERTICAL]] as const) {
+  test(`${what} turns the way it’s read, with a tap or a swipe`, async ({ page, browserName }) => {
+    await openEpub(page, book);
+    const { width, height } = page.viewportSize()!;
+    await page.touchscreen.tap(width * 0.1, height / 2);
+    await expect.poll(() => howFar(page)).toBeGreaterThan(0.02);
+    await page.waitForTimeout(600);
+    const after = await howFar(page);
+    await page.touchscreen.tap(width * 0.9, height / 2);
+    await expect.poll(() => howFar(page)).toBeLessThan(after);
+    if (browserName !== 'chromium') return; // no way to swipe in the others
+    await page.waitForTimeout(600);
+    const before = await howFar(page);
+    await swipe(page, [width * 0.25, height / 2], [width * 0.8, height / 2]);
+    await expect.poll(() => howFar(page)).toBeGreaterThan(before);
+    await page.waitForTimeout(600);
+    await swipe(page, [width * 0.8, height / 2], [width * 0.25, height / 2]);
+    await expect.poll(() => howFar(page)).toBeCloseTo(before, 3);
+  });
+}
+
+test('a highlight can be made longer with a finger', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'no way to drag a finger in the others');
+  await openEpub(page);
+  await selectInBook(page, 'boats lying');
+  await page.getByRole('button', { name: 'Straw' }).tap();
+  const { x, y } = await placeOf(page, 'boats');
+  await page.touchscreen.tap(x, y);
+  const handle = page.getByRole('button', { name: 'End of highlight' });
+  const box = (await handle.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+  const from: [number, number] = [box.x + box.width / 2, box.y + box.height / 2];
+  const line = (await page.locator('.rdr-end[data-end=end]').boundingBox())!;
+  const to = await placeOf(page, 'Nobody');
+  const before = await page.evaluate('document.querySelector("foliate-view").renderer.start');
+  await swipe(page, from, [from[0] + to.x - line.x, from[1] + to.y - line.y - line.height / 2]);
+  await expect(page.getByRole('dialog', { name: 'Highlight' })).toBeVisible();
+  expect(await page.evaluate('document.querySelector("foliate-view").renderer.start')).toBe(before);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await expect(page.locator('.rdr-quote')).toHaveText('boats lying on their sides like sleeping dogs. Nobody');
 });

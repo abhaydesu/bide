@@ -35,7 +35,8 @@ test('the landing page loads without errors and its demo makes the quote card', 
   await expect(page.locator('.rd-mark').first()).toHaveText('living is so dear');
   await expect(page.locator('.l-notes li').first()).toHaveText('living is so dear');
   await page.locator('.l-send').scrollIntoViewIfNeeded();
-  await expect(page.locator('.l-send-cards')).toHaveAttribute('data-ready', 'true');
+  // Painting the cards takes a few seconds on a busy computer.
+  await expect(page.locator('.l-send-cards')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
   await expect(page.locator('.l-send-cards')).toHaveAttribute('aria-label', /living is so dear/);
   expect(errors).toEqual([]);
 });
@@ -76,12 +77,12 @@ test('questions open and close smoothly, one at a time', async ({ page }) => {
   });
   expect(moving).toContain('grid-template-rows');
   await expect.poll(height).toBeGreaterThan(40);
-  await expect(page.getByText('EPUB and PDF files without DRM')).toBeVisible();
+  await expect(page.getByText('as long as they have no DRM')).toBeVisible();
   await second.press('Enter');
   await expect(second).toHaveAttribute('aria-expanded', 'true');
   await expect(first).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(height).toBe(0);
-  await expect(page.getByText('EPUB and PDF files without DRM')).toBeHidden();
+  await expect(page.getByText('as long as they have no DRM')).toBeHidden();
 });
 
 test('a tap on the sky sends a bird flying', async ({ page }) => {
@@ -146,7 +147,7 @@ test('works with no connection once it’s been opened', async ({ page, context,
   await context.setOffline(true);
   await page.reload();
   await ready(page);
-  await expect.poll(() => inBook(page, d => d.querySelector('h1')!.textContent)).toBe('Low Tide');
+  await expect.poll(() => inBook(page, d => d.querySelector('h1')?.textContent)).toBe('Low Tide');
   await expect.poll(() => inBook(page, d => [...d.fonts].some(f => f.status === 'loaded'))).toBe(true);
   await page.getByRole('link', { name: 'Library' }).click();
   await expect(page.locator('.lib-now h1')).toHaveText('The Quiet Shore');

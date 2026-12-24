@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen } from '../common/icons';
-import { describeBook, timeAgo } from '../../lib/books';
+import { describeBook, openLabel, timeAgo } from '../../lib/books';
 import type { ReadingLog } from '../../lib/reading-log';
 import { readingTime } from '../../lib/reading-year';
 import { arrange } from '../../lib/shelf';
@@ -62,7 +62,7 @@ export function Overview({ books, highlights, activity, log, actions, dark, aler
       {alerts}
       <div className="lib-top">
         <section className="lib-now" aria-label="Current book">
-          <Link to={`/read/${current.id}`} aria-label={`Open ${title}`} className="lib-now-cover"><Cover book={current} /></Link>
+          <Link to={`/read/${current.id}`} aria-label={openLabel(current)} className="lib-now-cover"><Cover book={current} /></Link>
           <div className="lib-now-info">
             <p>{greeting(hour)} {line}</p>
             <h1>{title}</h1>

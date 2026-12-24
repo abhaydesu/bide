@@ -25,9 +25,13 @@
 
 /* ── Bars above and below ───────────────────────────────── */
 .rdr-top, .rdr-foot { position: absolute; z-index: 10; inset-inline: 0; opacity: 0; transition: opacity 240ms ease-out; }
-.rdr-top { top: 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 24px; height: var(--rdr-top); padding: 0 12px; background: var(--rdr-page); font-size: 15px; }
+.rdr-top { top: 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr auto; align-items: center; gap: 24px; height: var(--rdr-top); padding: 0 12px; background: var(--rdr-page); font-size: 15px; }
 .rdr-top > p { overflow: hidden; color: var(--l-muted); text-overflow: ellipsis; white-space: nowrap; }
-.rdr-back, .rdr-tools button { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; color: var(--l-muted); transition: background-color 150ms, color 150ms; }
+.rdr-back, .rdr-bookmark, .rdr-tools button { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; color: var(--l-muted); transition: background-color 150ms, color 150ms; }
+.rdr-bookmark { justify-self: end; margin-right: -20px; }
+.rdr-bookmark:disabled { opacity: 0.4; }
+.rdr-bookmark[aria-pressed='true'] { color: #e4573d; }
+.rdr-bookmark[aria-pressed='true'] .i-body { fill-opacity: 1; }
 .rdr-tools { justify-self: end; display: flex; gap: 4px; }
 .rdr-tools button:disabled, .rdr-bar button:disabled { opacity: 0.4; }
 .rdr-tools button[aria-pressed='true'] { background: var(--l-soft); color: var(--l-ink); }
@@ -36,7 +40,7 @@
 .rdr[data-controls] :is(.rdr-top, .rdr-foot), .rdr-top:focus-within, .rdr-foot:focus-within { opacity: 1; transition-duration: 160ms; }
 @media (hover: hover) {
   .rdr-top:hover, .rdr-foot:hover { opacity: 1; transition-duration: 160ms; }
-  .rdr-back:hover, .rdr-tools button:hover:not(:disabled) { background: var(--l-soft); color: var(--l-ink); }
+  .rdr-back:hover, .rdr-bookmark:not([aria-pressed='true']):hover, .rdr-tools button:hover:not(:disabled) { background: var(--l-soft); color: var(--l-ink); }
 }
 @media (hover: none) {
   .rdr:not([data-controls]) :is(.rdr-top, .rdr-foot) { pointer-events: none; }
@@ -53,10 +57,10 @@
 .rdr-progress p button { display: inline-flex; align-items: center; gap: 5px; color: var(--rdr-link); font-weight: 500; }
 .rdr-progress p button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rdr-track { position: relative; height: 28px; }
-.rdr-track::before, .rdr-track::after { content: ''; position: absolute; top: 13px; left: 0; height: 3px; border-radius: 2px; }
+.rdr-track::before, .rdr-track::after { content: ''; position: absolute; top: 13px; inset-inline-start: 0; height: 3px; border-radius: 2px; }
 .rdr-track::before { width: 100%; background: var(--l-edge); }
 .rdr-track::after { width: calc(var(--at) * 100%); background: var(--l-ink); }
-.rdr-track i { position: absolute; z-index: 1; top: 12px; width: 2px; height: 5px; margin-left: -1px; background: var(--rdr-page); }
+.rdr-track i { position: absolute; z-index: 1; top: 12px; width: 2px; height: 5px; margin-inline-start: -1px; background: var(--rdr-page); }
 .rdr-track input { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; }
 .rdr-track input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--l-ink); box-shadow: 0 0 0 3px var(--rdr-page); }
 .rdr-track input::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: var(--l-ink); box-shadow: 0 0 0 3px var(--rdr-page); }
@@ -99,6 +103,15 @@
 .rdr-hit:focus-visible { outline-offset: -3px; }
 .rdr-hit mark { padding: 1px 2px; border-radius: 3px; background: rgb(228 119 95 / 0.32); color: inherit; }
 
+.rdr-places { padding: 0 0 14px; }
+.rdr-places li { display: flex; align-items: center; padding-right: 14px; }
+.rdr-places li > button:first-child { flex: 1; min-width: 0; display: flex; gap: 12px; padding: 10px 8px 10px 24px; font: 400 15px/1.45 Literata, Georgia, serif; text-align: left; overflow-wrap: anywhere; }
+.rdr-places li > button:first-child:hover { background: color-mix(in srgb, var(--l-soft) 60%, transparent); }
+.rdr-places svg { flex-shrink: 0; margin-top: 1px; color: #e4573d; }
+.rdr-places small { display: block; margin-top: 2px; font: 400 13px/1.4 'Host Grotesk', system-ui, sans-serif; color: var(--l-muted); }
+.rdr-places li > button:last-child { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; }
+.rdr-places li > button:last-child svg { margin: 0; color: var(--l-muted); }
+.rdr-places li > button:last-child:hover { background: var(--l-soft); }
 .rdr-notes-count { padding: 0 24px; font-size: 14px; color: var(--l-muted); }
 .rdr-notes h3 { padding: 14px 0 8px; }
 .rdr-notes li { padding: 12px 24px 6px; }
@@ -140,6 +153,19 @@
 
 /* ── Beside a selection ─────────────────────────────────── */
 .rdr-menu { position: fixed; z-index: 18; max-width: calc(100vw - 24px); border-radius: 13px; background: var(--l-bg); box-shadow: 0 0 0 1px var(--l-edge), 0 20px 46px -18px rgb(0 0 0 / 0.45); animation: rdr-pop 140ms var(--rdr-ease); }
+/* A handle at each end of a highlight. The dot is small, and what can be grabbed around it isn't. */
+.rdr-end { position: fixed; z-index: 17; pointer-events: none; }
+.rdr-end::before { content: ''; position: absolute; inset: 0 -1px; background: var(--l-ink); }
+.rdr-end[data-flat]::before { inset: -1px 0; }
+.rdr-end button { position: absolute; width: 40px; height: 40px; pointer-events: auto; cursor: grab; touch-action: none; }
+.rdr-end button:active { cursor: grabbing; }
+.rdr-end button::after { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--l-ink); box-shadow: 0 0 0 2px var(--rdr-page); }
+.rdr-end[data-end='start'] button { right: -20px; bottom: calc(100% - 8px); }
+.rdr-end[data-end='start'] button::after { left: 14px; bottom: 4px; }
+.rdr-end[data-end='end'] button { left: -20px; top: calc(100% - 8px); }
+.rdr-end[data-end='end'] button::after { left: 14px; top: 4px; }
+.rdr-end button:focus-visible { outline: none; }
+.rdr-end button:focus-visible::after { box-shadow: 0 0 0 2px var(--rdr-page), 0 0 0 4px var(--l-ink); }
 .rdr-menu[data-mode='note'] { width: 340px; padding: 4px 14px 14px; }
 .rdr-menu[data-mode='word'] { width: 360px; }
 /* Colors and actions share one line. In rows they'd never line up, as the number of actions changes. */
@@ -155,13 +181,34 @@
 .rdr-menu-note { grid-column: 1 / -1; width: 0; min-width: 100%; max-height: 30vh; overflow-y: auto; padding: 11px 18px 14px; box-shadow: 0 -1px 0 var(--l-edge); font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
 .rdr-word { max-height: min(380px, 60vh); overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 14px; font-size: 15px; line-height: 1.45; }
 .rdr-word h3 { font: 500 22px/1.2 Literata, Georgia, serif; }
+.rdr-word header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.rdr-word header button { display: grid; flex-shrink: 0; place-items: center; width: 38px; height: 38px; margin: -7px -9px 0 0; border-radius: 9px; }
+.rdr-word header button:hover { background: var(--l-soft); }
+.rdr-word header button[aria-pressed='true'] { color: #e4573d; }
+.rdr-word header button[aria-pressed='true'] .i-body { fill-opacity: 1; }
 .rdr-word h4 { margin: 14px 0 4px; color: var(--l-muted); font-size: 14px; }
-.rdr-word h3 + p { margin-top: 8px; }
+.rdr-word header + p { margin-top: 8px; }
 .rdr-word ol { padding-left: 20px; list-style: decimal; }
 .rdr-word li { padding-left: 2px; margin-top: 5px; }
 .rdr-word li::marker { color: var(--l-muted); }
 .rdr-word footer { margin-top: 16px; font-size: 13px; color: var(--l-muted); }
 .rdr-word a { text-decoration: underline; text-underline-offset: 3px; }
+
+.rdr-menu[data-mode='footnote'] { width: 400px; }
+.rdr-footnote { max-height: min(340px, 50vh); overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 12px; font: 400 16px/1.55 Literata, Georgia, serif; overflow-wrap: anywhere; }
+.rdr-footnote p + p { margin-top: 10px; }
+.rdr-footnote button { margin-top: 10px; padding: 4px 0; font: 400 14px/1.4 'Host Grotesk', system-ui, sans-serif; color: var(--l-muted); text-decoration: underline; text-underline-offset: 3px; }
+.rdr-footnote button:hover { color: var(--l-ink); }
+
+/* ── A picture up close ─────────────────────────────────── */
+.rdr-image { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--rdr-page); color: var(--l-ink); }
+.rdr-image::backdrop { background: none; }
+.rdr-image[open] { animation: rdr-in 180ms ease-out; }
+.rdr-image > div { display: grid; width: 100%; height: 100%; padding: 24px; overflow: auto; overscroll-behavior: contain; }
+/* White behind it, as many drawings are see-through. */
+.rdr-image img { width: 100%; height: 100%; margin: auto; object-fit: contain; cursor: zoom-in; }
+.rdr-image[data-close] img { width: 250%; max-width: none; height: auto; cursor: zoom-out; }
+.rdr-image > button { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; background: var(--l-bg); box-shadow: 0 0 0 1px var(--l-edge); }
 
 /* ── Listening and scrolling ────────────────────────────── */
 .rdr-play { position: absolute; z-index: 12; left: 50%; bottom: 20px; display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 24px); padding: 7px; border-radius: 16px; background: var(--l-bg); box-shadow: 0 0 0 1px var(--l-edge), 0 20px 46px -18px rgb(0 0 0 / 0.45); transform: translateX(-50%); animation: rdr-rise 220ms var(--rdr-ease); }
@@ -193,12 +240,12 @@
 @keyframes rdr-rise { from { opacity: 0; transform: translate(-50%, 10px); } }
 
 @media (max-width: 1080px) {
-  .rdr-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rdr-top { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 }
 @media (max-width: 760px) {
-  .rdr-top { grid-template-columns: auto minmax(0, 1fr); gap: 12px; height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 16px 0 8px; }
-  .rdr-top > p { text-align: right; }
-  .rdr-back { width: 44px; height: 44px; }
+  .rdr-top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0 8px; }
+  .rdr-top > p { text-align: center; }
+  .rdr-back, .rdr-bookmark { width: 44px; height: 44px; margin: 0; }
   .rdr-tools { display: none; }
   .rdr-foot { box-shadow: 0 -1px 0 var(--l-edge); }
   .rdr-progress { padding: 8px 20px 4px; }

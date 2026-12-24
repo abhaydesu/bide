@@ -9,7 +9,7 @@ import './notes.css';
 
 interface Props {
   highlight: Highlight;
-  /** Where the words themselves lead: somewhere in this book, or to an address. */
+  /** Where the words themselves lead: somewhere in this book, or to an address. Nowhere, if the book isn't here. */
   onGo?: () => void;
   href?: string;
   onNote: (note: string) => void;
@@ -25,7 +25,7 @@ export function NoteItem({ highlight, onGo, href, onNote, onCard, onRemove }: Pr
 
   return (
     <>
-      {href ? <Link to={href} className="rdr-quote">{words}</Link> : <button type="button" className="rdr-quote" onClick={onGo}>{words}</button>}
+      {href ? <Link to={href} className="rdr-quote">{words}</Link> : onGo ? <button type="button" className="rdr-quote" onClick={onGo}>{words}</button> : <p className="rdr-quote">{words}</p>}
       {editing ? (
         <NoteForm note={note} onSave={next => { onNote(next); setEditing(false); }} onCancel={() => setEditing(false)} />
       ) : (

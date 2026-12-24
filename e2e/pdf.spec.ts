@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { japanesePdf, scannedPdf } from './make-pdf';
 import { openPdf, pageNumber, ready, watchErrors } from './helpers';
 
 async function selectText(page: Page, text: string) {
@@ -38,6 +39,11 @@ test('keeps a highlight in the same place at any zoom', async ({ page }) => {
     const [m, p] = await Promise.all([mark.boundingBox(), page.locator('[data-page="1"]').boundingBox()]);
     return [(m!.x - p!.x) / p!.width, (m!.y - p!.y) / p!.height].map(n => n.toFixed(2));
   };
+  // On the word itself, about halfway along its line.
+  const [m, line] = await Promise.all([mark.boundingBox(), page.locator('.textLayer span', { hasText: 'shingle' }).boundingBox()]);
+  expect(Math.abs(m!.y + m!.height / 2 - line!.y - line!.height / 2)).toBeLessThan(4);
+  expect(m!.x).toBeGreaterThan(line!.x + line!.width * 0.4);
+  expect(m!.x + m!.width).toBeLessThan(line!.x + line!.width * 0.9);
   const before = await share();
   await page.waitForTimeout(200);
   await page.reload();
@@ -77,3 +83,35 @@ test('scrolls by itself', async ({ page }) => {
   const before = await top();
   await expect.poll(top).toBeGreaterThan(before + 5);
 });
+
+/** How much of the page has something drawn on it, from 0 to 1. */
+const inked = (page: Page) => page.locator('[data-page="1"] canvas').evaluate((canvas: HTMLCanvasElement) => {
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  let dark = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && data[i] + data[i + 1] + data[i + 2] < 600) dark++;
+  return dark / (data.length / 4);
+});
+
+for (const [what, make, least] of [['Japanese without its own font', japanesePdf, 0.001], ['a JPEG 2000 scan', scannedPdf, 0.2]] as const) {
+  test(`draws ${what}, on the page and on the cover`, async ({ page }) => {
+    await page.goto('/library');
+    await page.setInputFiles('input[type=file]', { name: 'old.pdf', mimeType: 'application/pdf', buffer: make() });
+    await ready(page);
+    await expect.poll(() => inked(page)).toBeGreaterThan(least);
+    await page.goto('/library');
+    const cover = page.locator('.lib-now img').first();
+    await expect(cover).toBeVisible();
+    const ink = await cover.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+      const context = canvas.getContext('2d')!;
+      context.drawImage(img, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 600) dark++;
+      return dark / (data.length / 4);
+    });
+    expect(ink).toBeGreaterThan(least);
+  });
+}

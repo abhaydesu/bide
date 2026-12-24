@@ -19,6 +19,8 @@ export function Dialog({ title, onClose, locked, children }: Props) {
     const dialog = ref.current!;
     const opener = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    // It would pick the first thing it finds, which isn't always the safest.
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       dialog.close();
       opener?.focus?.({ preventScroll: true });

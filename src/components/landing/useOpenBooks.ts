@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isSupportedBookFile } from '../../lib/books';
+import { ACCEPT, isSupportedBookFile, UNSUPPORTED } from '../../lib/books';
+import { whyNotAdded } from '../../lib/room';
 import { storageReady } from '../../lib/startup';
 
 type OpenStatus =
@@ -21,7 +22,7 @@ export function useOpenBooks() {
   const openFiles = async (files: File[]) => {
     const books = files.filter(isSupportedBookFile);
     if (books.length === 0) {
-      if (files.length) setStatus({ kind: 'error', message: 'Bide opens EPUB and PDF files. Try another file.' });
+      if (files.length) setStatus({ kind: 'error', message: UNSUPPORTED });
       return;
     }
     setStatus({ kind: 'busy', name: books.length === 1 ? books[0].name : `${books.length} books` });
@@ -33,7 +34,7 @@ export function useOpenBooks() {
       navigate(added.length === 1 ? `/read/${added[0].id}` : '/library');
     } catch (err) {
       console.error('Failed to add book from landing page:', err);
-      setStatus({ kind: 'error', message: "Couldn't add that book. Check the file isn't damaged and try again." });
+      setStatus({ kind: 'error', message: whyNotAdded(err) });
     }
   };
 
@@ -43,7 +44,7 @@ export function useOpenBooks() {
     ref: inputRef,
     type: 'file' as const,
     multiple: true,
-    accept: '.epub,.pdf,application/epub+zip,application/pdf',
+    accept: ACCEPT,
     className: 'sr-only',
     tabIndex: -1,
     'aria-hidden': true,

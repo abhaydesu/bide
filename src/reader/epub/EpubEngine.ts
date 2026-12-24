@@ -1,21 +1,23 @@
 import '../../lib/polyfills';
-import { openArchive } from '../../lib/epub-archive';
 import { displayColor } from '../../lib/highlights';
-import { cleanMarkup } from '../../lib/sanitize';
 import type { Highlight } from '../../lib/storage';
 import { countWords } from '../../lib/words';
-import { EPUB, type TocItem } from '../../vendor/foliate-js/epub.js';
+import type { TocItem } from '../../vendor/foliate-js/epub.js';
 import { Overlayer } from '../../vendor/foliate-js/overlayer.js';
 import type { Contents, Relocation, View } from '../../vendor/foliate-js/view.js';
 import '../../vendor/foliate-js/view.js';
-import { bookStyles, markPicture, markProse, MEASURE, relativeSizes } from '../logic/book-styles';
-import { readableText, splitSentences } from '../logic/sentences';
+import { bookStyles, markPicture, markProse, MEASURE } from '../logic/book-styles';
+import { passage, type End } from '../logic/adjust';
+import { readsRightToLeft } from '../logic/direction';
+import { caretAt, endsOf, NO_ENDS, onScreen, withEnd, type Ends, type Move } from '../logic/ends';
+import { isNoteLink, noteAt } from '../logic/footnotes';
+import { readableText, splitSentences, type Readable } from '../logic/sentences';
 import type { ReaderSettings } from '../logic/settings';
-import { findInText } from '../logic/text-search';
+import { findInText, locate, searchable } from '../logic/text-search';
 import type { PageTheme } from '../logic/themes';
-import type { Box, Chapter, SearchGroup, SpokenSentence, StageProps } from '../stage';
+import { openBook, type EngineType } from './open-book';
+import type { BookImage, Box, Chapter, HighlightPlace, SearchGroup, Selected, SpokenSentence, StageProps } from '../stage';
 
-const MARKUP = new Set(['application/xhtml+xml', 'text/html', 'image/svg+xml']);
 const SPOKEN = 'bide-spoken';
 const HIT = 'bide-hit:';
 const HIT_COLOR = '#e4775f';
@@ -23,9 +25,9 @@ const HIT_COLOR = '#e4775f';
 const WHEEL_REST = 350;
 const OVERSCROLL = 240;
 
-export type EngineEvents = Pick<StageProps, 'onPlace' | 'onSelect' | 'onTap' | 'onKey' | 'onJump'>;
+export type EngineEvents = Pick<StageProps, 'onPlace' | 'onSelect' | 'onTap' | 'onFootnote' | 'onKey' | 'onJump'>;
 
-/** Shows an EPUB in a container. Knows about pages, chapters and marks, and nothing about buttons. */
+/** Shows a book in a container, of any kind but PDF. Knows about pages, chapters and marks, and nothing about buttons. */
 export class EpubEngine {
   #view: View;
   #events: EngineEvents;
@@ -38,6 +40,8 @@ export class EpubEngine {
   #lastWheel = 0;
   #overscroll = 0;
   #closed = false;
+  /** Whether the next page is on the left. */
+  #rtl = false;
 
   constructor(container: HTMLElement, events: EngineEvents) {
     this.#events = events;
@@ -45,18 +49,9 @@ export class EpubEngine {
     container.append(this.#view);
   }
 
-  async open(file: File, start: string | null, settings: ReaderSettings, theme: PageTheme, highlights: Highlight[]) {
-    const book = await new EPUB(openArchive(new Uint8Array(await file.arrayBuffer()))).init();
+  async open(file: File, type: EngineType, start: string | null, settings: ReaderSettings, theme: PageTheme, highlights: Highlight[]) {
+    const book = await openBook(file, type);
     if (this.#closed) return null;
-    book.transformTarget.addEventListener('data', event => {
-      const { detail } = event as CustomEvent<{ data: unknown; type: string }>;
-      detail.data = Promise.resolve(detail.data).then(data => {
-        if (typeof data !== 'string') return data;
-        if (MARKUP.has(detail.type)) return relativeSizes(cleanMarkup(data, detail.type));
-        return detail.type === 'text/css' ? relativeSizes(data) : data;
-      });
-    });
-
     const view = this.#view;
     view.addEventListener('load', e => this.#onLoad((e as CustomEvent<Contents>).detail));
     view.addEventListener('relocate', e => this.#onRelocate((e as CustomEvent<Relocation>).detail));
@@ -70,10 +65,17 @@ export class EpubEngine {
       const { value, range } = (e as CustomEvent<{ value: string; range: Range }>).detail;
       const highlight = this.#highlights.get(value);
       this.#tapped = null;
-      if (highlight) this.#events.onSelect({ text: highlight.text, box: boxOf(range), place: highlight, highlight });
+      if (highlight) this.#events.onSelect({ ...this.#context(range), text: highlight.text, box: boxOf(range), place: highlight, highlight });
     });
-    view.addEventListener('link', () => this.#events.onJump());
+    view.addEventListener('link', e => {
+      const { a, href } = (e as CustomEvent<{ a: Element; href: string }>).detail;
+      if (!isNoteLink(a)) return this.#events.onJump();
+      e.preventDefault();
+      void this.#showNote(a, href);
+    });
 
+    this.#rtl = readsRightToLeft({ dir: book.dir, language: book.metadata.language });
+    if (this.#rtl) book.dir = 'rtl'; // the engine goes by this alone
     await view.open(book);
     if (this.#closed) return null;
     this.setHighlights(highlights);
@@ -84,7 +86,9 @@ export class EpubEngine {
       (items ?? []).map(i => ({ id: i.id!, label: i.label?.trim() || 'Untitled', target: i.href ?? '', children: toChapters(i.subitems) }));
     return {
       chapters: toChapters(book.toc),
-      chapterMarks: [...new Set(view.getSectionFractions().slice(1, -1))],
+      chapterMarks: view.isFixedLayout ? [] : [...new Set(view.getSectionFractions().slice(1, -1))],
+      fixed: view.isFixedLayout,
+      rtl: this.#rtl,
       canListen: !view.isFixedLayout && 'speechSynthesis' in window,
     };
   }
@@ -94,7 +98,7 @@ export class EpubEngine {
     clearTimeout(this.#selecting);
     try {
       this.#view.close();
-      this.#view.book?.destroy();
+      this.#view.book?.destroy?.();
     } catch {
       // It was still opening.
     }
@@ -152,6 +156,27 @@ export class EpubEngine {
   goBack = () => this.#view.history.back();
   nextChapter = () => { void this.#goToSection(this.#sectionAfter(this.#index)); };
 
+  /** Shows a note without leaving the page. If it can't be found there, goes to it like any other link. */
+  async #showNote(a: Element, href: string) {
+    const { left, top } = frameBox(a.ownerDocument);
+    const at = a.getBoundingClientRect();
+    const box = { left: at.left + left, top: at.top + top, width: at.width, height: at.height };
+    let note = null;
+    try {
+      const { book } = this.#view;
+      const to = await book.resolveHref(href);
+      const doc = to && await book.sections[to.index].createDocument?.();
+      const target = doc && to.anchor?.(doc);
+      note = target ? noteAt(target) : null;
+    } catch (err) {
+      console.warn('Couldn’t read this note:', err);
+    }
+    if (this.#closed) return;
+    if (note) return this.#events.onFootnote({ note, box, target: href });
+    this.#events.onJump();
+    this.goTo(href);
+  }
+
   get #index() {
     return this.#view.renderer?.getContents()[0]?.index ?? 0;
   }
@@ -174,9 +199,17 @@ export class EpubEngine {
     return true;
   };
 
-  #onRelocate({ fraction, location, time, tocItem, cfi }: Relocation) {
+  #onRelocate({ fraction, section, location, time, tocItem, cfi }: Relocation) {
     if (!Number.isFinite(fraction)) return; // nothing is laid out yet, and it will say so again when it is
     const { renderer } = this.#view;
+    if (this.#view.isFixedLayout) {
+      // These have real pages, so there's no need to guess at them.
+      const { atEnd = false } = renderer;
+      const page = section.current + 1;
+      const chapter = { chapter: tocItem?.label?.trim(), chapterId: tocItem?.id };
+      this.#events.onPlace({ fraction: atEnd ? 1 : Math.min(page / section.total, 0.999), page, pages: section.total, ...chapter, position: cfi, atEnd });
+      return;
+    }
     const bottom = this.#scrolls && renderer.viewSize! - renderer.end! <= 2;
     const more = this.#sectionAfter(this.#index) !== null;
     const atEnd = !more && (this.#scrolls ? bottom : (renderer.atEnd ?? fraction > 0.999));
@@ -214,6 +247,8 @@ export class EpubEngine {
 
     doc.addEventListener('click', event => {
       if ((event.target as Element).closest?.('a[href]') || !doc.getSelection()?.isCollapsed) return;
+      // A page of a comic is one already.
+      const image = this.#view.isFixedLayout ? undefined : pictureAt(event.target as Element);
       const frame = frameBox(doc);
       const [x, y] = [event.clientX + frame.left, event.clientY + frame.top];
       // The engine reports a tap on a highlight just after this, and cancels it.
@@ -221,7 +256,7 @@ export class EpubEngine {
         if (this.#tapped === null) return;
         this.#tapped = null;
         onSelect(null);
-        onTap(x, y);
+        onTap(x, y, image);
       }, 0);
     });
 
@@ -231,7 +266,8 @@ export class EpubEngine {
 
   onWheel(event: WheelEvent) {
     if (event.ctrlKey) return; // zooming
-    const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    const across = Math.abs(event.deltaX) >= Math.abs(event.deltaY);
+    const delta = !across ? event.deltaY : this.#rtl && !this.#scrolls ? -event.deltaX : event.deltaX;
     if (this.#scrolls) {
       this.#pastTheEnd(delta);
       return;
@@ -283,11 +319,69 @@ export class EpubEngine {
     const range = selection.getRangeAt(0);
     const text = selection.toString().replace(/\u00ad/g, '').trim();
     if (!text) return;
-    this.#events.onSelect({
+    this.#events.onSelect(this.#selected(index, range, text));
+  }
+
+  #context(range: Range) {
+    const { startContainer: node } = range;
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement!;
+    const language = el.closest('[lang]')?.getAttribute('lang') || this.#language(el.ownerDocument);
+    const block = el.closest('p, li, dd, td, blockquote, h1, h2, h3, h4, h5, h6, div');
+    if (!block) return { language };
+    const before = range.cloneRange();
+    before.selectNodeContents(block);
+    before.setEnd(range.startContainer, range.startOffset);
+    const at = before.toString().length;
+    const text = block.textContent!.replace(/\s/g, ' ');
+    const around = splitSentences(text, language).find(s => s.start <= at && s.end > at);
+    return { language, sentence: around && text.slice(around.start, around.end).replace(/\u00ad/g, '').replace(/ +/g, ' ') };
+  }
+
+  // ── Moving the ends of a highlight ─────────────────────
+
+  #readable = new WeakMap<Document, Readable>();
+
+  /** Where a highlight is, if its chapter is the one that's open. */
+  #find({ cfi_range }: Highlight) {
+    if (this.#view.isFixedLayout || !cfi_range) return null;
+    try {
+      const { index, anchor } = this.#view.resolveCFI(cfi_range);
+      const doc = this.#view.renderer.getContents().find(c => c.index === index)?.doc;
+      if (!doc) return null;
+      const readable = this.#readable.get(doc) ?? readableText(doc);
+      this.#readable.set(doc, readable);
+      return { index, doc, readable, range: anchor(doc) };
+    } catch {
+      return null; // it points at a place that isn't in the book
+    }
+  }
+
+  ends = (highlight: Highlight): Ends => {
+    const found = this.#find(highlight);
+    if (!found) return NO_ENDS;
+    const { left, top } = frameBox(found.doc);
+    const { start, end } = endsOf(found.readable, found.range);
+    const place = (box: Box | null) => onScreen(box && { ...box, left: box.left + left, top: box.top + top });
+    return { start: place(start), end: place(end) };
+  };
+
+  moveEnd = (highlight: Highlight, which: End, to: Move): Selected | null => {
+    const found = this.#find(highlight);
+    if (!found) return null;
+    const { index, doc, readable, range } = found;
+    const { left, top } = frameBox(doc);
+    const caret = typeof to === 'number' ? to : caretAt(doc, to.x - left, to.y - top);
+    const next = caret && withEnd(readable, range, which, caret, this.#language(doc));
+    return next ? this.#selected(index, next, passage(next)) : null;
+  };
+
+  #selected(index: number, range: Range, text: string): Selected {
+    return {
       text,
       box: boxOf(range),
+      ...this.#context(range),
       place: { cfi_range: this.#view.getCFI(index, range), chapter: this.#view.getProgressOf(index, range).tocItem?.label?.trim() },
-    });
+    };
   }
 
   clearSelection = () => {
@@ -319,6 +413,15 @@ export class EpubEngine {
     this.#drawHits();
   }
 
+  firstWords = () => {
+    const range = this.#view.lastLocation?.range;
+    if (!range) return '';
+    const start = range.cloneRange();
+    // Asking for the whole page's worth would read a long one from end to end.
+    if (range.startContainer !== range.endContainer) start.setEnd(range.startContainer, range.startContainer.nodeType === 3 ? (range.startContainer as Text).length : range.startContainer.childNodes.length);
+    return (start.toString().trim() || range.toString()).slice(0, 400);
+  };
+
   // ── Search ─────────────────────────────────────────────
 
   /** The text of each chapter. Long books take a moment, so it lets the page breathe in between. */
@@ -326,6 +429,7 @@ export class EpubEngine {
     let rested = performance.now();
     for (const [index, section] of this.#view.book.sections.entries()) {
       if (section.linear === 'no') continue;
+      if (!section.createDocument) continue; // a comic
       const readable = readableText(await section.createDocument());
       if (signal.aborted) return;
       yield { index, ...readable };
@@ -353,6 +457,22 @@ export class EpubEngine {
         groups.get(label)!.hits.push({ target: this.#view.getCFI(index, range), ...excerpt });
       }
       yield* groups.values();
+    }
+  }
+
+  async *locate(passages: { id: string; text: string }[], signal: AbortSignal): AsyncGenerator<{ id: string; place: HighlightPlace }> {
+    let left = passages;
+    for await (const { index, text, toRange } of this.#texts(signal)) {
+      const find = searchable(text);
+      const found = left.flatMap(({ id, text: passage }) => {
+        const at = locate(find, passage);
+        return at ? [{ id, range: toRange(...at) }] : [];
+      });
+      for (const { id, range } of found) {
+        yield { id, place: { cfi_range: this.#view.getCFI(index, range), chapter: this.#view.getProgressOf(index, range).tocItem?.label?.trim() } };
+      }
+      left = left.filter(p => !found.some(f => f.id === p.id));
+      if (!left.length) return;
     }
   }
 
@@ -415,6 +535,18 @@ export class EpubEngine {
     const { text, toRange } = readableText(doc);
     return splitSentences(text, this.#language(doc)).map(({ start, end }) => ({ text: text.slice(start, end), range: toRange(start, end) }));
   }
+}
+
+/** Smaller ones are ornaments. */
+const SMALLEST_PICTURE = 90;
+
+function pictureAt(el: Element): BookImage | undefined {
+  const image = el.closest('img, image');
+  if (!image) return undefined;
+  const { width, height } = image.getBoundingClientRect();
+  if (Math.max(width, height) < SMALLEST_PICTURE) return undefined;
+  const src = 'currentSrc' in image ? (image as HTMLImageElement).currentSrc : (image as SVGImageElement).href.baseVal;
+  return src ? { src, alt: image.getAttribute('alt') ?? image.closest('svg')?.getAttribute('aria-label') ?? '' } : undefined;
 }
 
 function frameBox(doc: Document): { left: number; top: number } {

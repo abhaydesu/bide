@@ -1,10 +1,11 @@
 import { unzipSync } from 'fflate';
 
-/** What the EPUB engine needs to read files out of a book. */
+/** What the engine needs to read files out of a book. */
 export interface BookArchive {
   loadText: (name: string) => Promise<string | null>;
   loadBlob: (name: string, type?: string) => Promise<Blob | null>;
   getSize: (name: string) => number;
+  names: string[];
 }
 
 function decode(bytes: Uint8Array): string {
@@ -33,5 +34,6 @@ export function openArchive(bytes: Uint8Array): BookArchive {
       return data && new Blob([data as BlobPart], { type });
     },
     getSize: name => sizes.get(name) ?? 0,
+    names: [...sizes.keys()],
   };
 }

@@ -44,6 +44,7 @@ export function ReadingLists({ books, actions }: { books: BookMetadata[]; action
             </div>
           )}
         </header>
+        <h2 className="l-sr">Books on this list</h2>
         {open.books.length > 0 ? (
           <BookGrid books={open.books} actions={actions} />
         ) : (

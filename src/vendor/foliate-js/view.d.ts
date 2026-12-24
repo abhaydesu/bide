@@ -1,4 +1,4 @@
-import type { EPUB, TocItem } from './epub.js';
+import type { FoliateBook, TocItem } from './epub.js';
 import type { Overlayer } from './overlayer.js';
 
 export interface Contents {
@@ -32,12 +32,12 @@ export interface Relocation {
 }
 
 export class View extends HTMLElement {
-  book: EPUB;
+  book: FoliateBook;
   renderer: Renderer;
   isFixedLayout: boolean;
   lastLocation?: Relocation;
   history: EventTarget & { back(): void; canGoBack: boolean };
-  open(book: EPUB): Promise<void>;
+  open(book: FoliateBook): Promise<void>;
   close(): void;
   init(options: { lastLocation?: string; showTextStart?: boolean }): Promise<void>;
   goTo(target: string | number): Promise<unknown>;

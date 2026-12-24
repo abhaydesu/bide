@@ -1,9 +1,12 @@
 import localforage from 'localforage';
 import { v4 as uuidv4 } from 'uuid';
-import { mergeHighlights } from './highlights';
+import { bookType, FORMATS, type BookType } from './books';
+import { fingerprint } from './hash';
+import { HIGHLIGHT_COLORS, mergeHighlights } from './highlights';
 import { createQueue } from './queue';
 import { addReading, type Reading, type ReadingLog } from './reading-log';
 import { dayKey } from './reading-year';
+import { tellOtherTabs } from './tabs';
 
 export type BookStatus = 'want-to-read' | 'reading' | 'finished' | 'abandoned';
 
@@ -12,7 +15,7 @@ export interface BookMetadata {
   name: string;
   title?: string;
   author?: string;
-  type: 'pdf' | 'epub';
+  type: BookType;
   size: number;
   addedAt: number;
   /** Data URL. Saved apart from the rest, so only there when asked for, see getBooksWithCovers. */
@@ -27,6 +30,8 @@ export interface BookMetadata {
   finishedAt?: number;
   /** When the title, author or status was last changed by hand. */
   changedAt?: number;
+  /** Highlights brought in from a Kindle, for a book whose file isn't here. It has notes, and nothing to open. */
+  notesOnly?: boolean;
   /** The file has been opened once to look for its title, author and cover. */
   detailsRead?: boolean;
 }
@@ -53,7 +58,7 @@ function toBookFile(value: unknown, metadata: BookMetadata): File | null {
   }
 
   if (value instanceof Blob) {
-    const mimeType = value.type || (metadata.type === 'epub' ? 'application/epub+zip' : 'application/pdf');
+    const mimeType = value.type || FORMATS[metadata.type].mime;
     return new File([value], metadata.name, {
       type: mimeType,
       lastModified: metadata.addedAt,
@@ -68,7 +73,7 @@ function toBookFile(value: unknown, metadata: BookMetadata): File | null {
     typeof (value as { size?: unknown }).size === 'number'
   ) {
     const maybeBlob = value as Blob;
-    const mimeType = maybeBlob.type || (metadata.type === 'epub' ? 'application/epub+zip' : 'application/pdf');
+    const mimeType = maybeBlob.type || FORMATS[metadata.type].mime;
     return new File([maybeBlob], metadata.name, {
       type: mimeType,
       lastModified: metadata.addedAt,
@@ -76,7 +81,7 @@ function toBookFile(value: unknown, metadata: BookMetadata): File | null {
   }
 
   if (value instanceof ArrayBuffer || (value && (value as any).buffer instanceof ArrayBuffer)) {
-    const mimeType = metadata.type === 'epub' ? 'application/epub+zip' : 'application/pdf';
+    const mimeType = FORMATS[metadata.type].mime;
     return new File([value as BlobPart], metadata.name, {
       type: mimeType,
       lastModified: metadata.addedAt,
@@ -92,7 +97,14 @@ function toBookFile(value: unknown, metadata: BookMetadata): File | null {
  * Every change reads a list, edits it and writes it back. Running them in order keeps two changes
  * made at the same moment, like turning a page while renaming a book, from undoing each other.
  */
-const inOrder = createQueue();
+const inOrder = createQueue('bide-storage');
+
+/** The same, for changes the library shows. */
+async function andTell<T>(task: () => Promise<T>): Promise<T> {
+  const result = await inOrder(task);
+  tellOtherTabs();
+  return result;
+}
 
 /** For changes that touch several lists at once. Don't call this module's other changing functions inside it. */
 export const exclusively = inOrder;
@@ -122,14 +134,14 @@ export async function saveAllBookMetadata(books: BookMetadata[]): Promise<void> 
 }
 
 function changeLibrary(change: (books: BookMetadata[]) => BookMetadata[]): Promise<void> {
-  return inOrder(async () => saveAllBookMetadata(change(await getAllBookMetadata())));
+  return andTell(async () => saveAllBookMetadata(change(await getAllBookMetadata())));
 }
 
 const changeBook = (id: string, change: (book: BookMetadata) => Partial<BookMetadata>) =>
   changeLibrary(books => books.map(b => (b.id === id ? { ...b, ...change(b) } : b)));
 
 export async function saveBook(file: File): Promise<BookMetadata> {
-  const type = file.type === 'application/epub+zip' || file.name.toLowerCase().endsWith('.epub') ? 'epub' : 'pdf';
+  const type = bookType(file) ?? 'pdf';
   const book: BookMetadata = {
     id: uuidv4(),
     name: file.name,
@@ -143,12 +155,54 @@ export async function saveBook(file: File): Promise<BookMetadata> {
   };
 
   // Persist a Blob instead of a File for better browser compatibility.
-  await localforage.setItem(`bide_file_${book.id}`, toStoredBlob(file));
-  await changeLibrary(books => [book, ...books].sort((a, b) => b.addedAt - a.addedAt));
+  try {
+    await localforage.setItem(`bide_file_${book.id}`, toStoredBlob(file));
+    await changeLibrary(books => [book, ...books].sort((a, b) => b.addedAt - a.addedAt));
+  } catch (err) {
+    // Out of room, most likely. A file nobody can see would only take up more of it.
+    await removeBookData(book.id).catch(() => {});
+    throw err;
+  }
+  await takeOverNotes(book);
 
   // The library now holds something worth protecting from eviction.
   void requestPersistentStorage();
   return book;
+}
+
+/** Whether two books are the same one, by what they're called. Stores add subtitles and series to a title. */
+function sameTitle(a: Pick<BookMetadata, 'title'>, b: Pick<BookMetadata, 'title'>): boolean {
+  const main = (title = '') => title.split(/[:(]/)[0].normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+  return !!main(a.title) && main(a.title) === main(b.title);
+}
+
+/** Highlights that were waiting for this book move into it. */
+async function takeOverNotes(book: BookMetadata): Promise<void> {
+  const waiting = (await getAllBookMetadata()).find(b => b.notesOnly && sameTitle(b, book));
+  if (!waiting) return;
+  const highlights = await getHighlights(waiting.id);
+  await andTell(async () => saveHighlights(book.id, highlights.map(h => ({ ...h, book_id: book.id }))));
+  await deleteBook(waiting.id);
+}
+
+type ImportedHighlight = Pick<Highlight, 'id' | 'text' | 'note' | 'location' | 'created_at'>;
+
+/** Adds highlights made elsewhere to the book they're from, or keeps them by its name if it isn't here. Says how many were new. */
+export async function addImported({ title, author }: { title: string; author?: string }, imported: ImportedHighlight[]): Promise<number> {
+  const deletions = await getDeletions();
+  return andTell(async () => {
+    const books = await getAllBookMetadata();
+    const id = `kindle-${fingerprint(`${title}\n${author ?? ''}`)}`;
+    const book: BookMetadata = books.find(b => b.id === id) ?? books.find(b => !b.notesOnly && sameTitle(b, { title }))
+      ?? { id, name: title, title, author, type: 'epub', size: 0, addedAt: Date.now(), detailsRead: true, notesOnly: true };
+    const here = await getHighlights(book.id);
+    const known = new Set(here.map(h => h.id));
+    const fresh = imported.filter(h => !known.has(h.id) && !deletions[`highlight:${h.id}`]);
+    if (!fresh.length) return 0;
+    if (!books.includes(book)) await saveAllBookMetadata([...books, book]);
+    await saveHighlights(book.id, [...here, ...fresh.map(h => ({ ...h, book_id: book.id, cfi_range: '', color: HIGHLIGHT_COLORS[0].value }))]);
+    return fresh.length;
+  });
 }
 
 export async function getBookById(id: string): Promise<Book | null> {
@@ -174,7 +228,7 @@ export async function getBookById(id: string): Promise<Book | null> {
 }
 
 export async function removeBookData(id: string): Promise<void> {
-  await Promise.all([`bide_file_${id}`, coverKey(id), highlightsKey(id), positionKey(id)].map(key => localforage.removeItem(key)));
+  await Promise.all([`bide_file_${id}`, coverKey(id), highlightsKey(id), positionKey(id), bookmarksKey(id)].map(key => localforage.removeItem(key)));
 }
 
 export async function deleteBook(id: string): Promise<void> {
@@ -252,7 +306,7 @@ export async function setReadingLog(log: ReadingLog): Promise<void> {
 
 export async function logReading(bookId: string, { minutes, words }: Reading, at = new Date()): Promise<void> {
   if (minutes <= 0 && words <= 0) return;
-  await inOrder(async () => {
+  await andTell(async () => {
     const [activity, log] = await Promise.all([getReadingActivity(), getReadingLog()]);
     const day = dayKey(at);
     await setReadingActivity({ ...activity, [day]: (activity[day] ?? 0) + minutes });
@@ -300,7 +354,7 @@ export async function getCustomLists(): Promise<CustomList[]> {
 }
 
 const changeLists = (change: (lists: CustomList[]) => CustomList[]) =>
-  inOrder(async () => saveCustomLists(change(await getCustomLists())));
+  andTell(async () => saveCustomLists(change(await getCustomLists())));
 
 export async function createCustomList(name: string): Promise<CustomList> {
   const list: CustomList = { id: uuidv4(), name, bookIds: [], changedAt: Date.now() };
@@ -324,7 +378,10 @@ export function updateCustomListBooks(id: string, bookIds: string[]): Promise<vo
 export interface Highlight {
   id: string;
   book_id: string;
-  cfi_range: string; // EPUB CFI range pointing at the highlighted text
+  /** Where it is in anything but a PDF. Empty for one from a Kindle, until its book is opened and it's found. */
+  cfi_range: string;
+  /** Where a Kindle says it is, to keep them in order. */
+  location?: number;
   text: string;
   note?: string;
   color: string;
@@ -337,7 +394,7 @@ export interface Highlight {
   user_id?: string; // Legacy field from early builds; unused
 }
 
-/** EPUB positions are CFI strings, PDF positions are 1-based page numbers. */
+/** PDF positions are 1-based page numbers. In everything else they're CFI strings. */
 export type ReadingPosition = string | number;
 
 const highlightsKey = (bookId: string) => `bide_highlights_${bookId}`;
@@ -359,7 +416,7 @@ export async function saveHighlights(bookId: string, highlights: Highlight[]): P
 
 /** Adds a highlight, or replaces it if it's already there. Returns it as saved. */
 export function putHighlight(highlight: Highlight): Promise<Highlight> {
-  return inOrder(async () => {
+  return andTell(async () => {
     const saved = { ...highlight, updated_at: new Date().toISOString() };
     const others = (await getHighlights(highlight.book_id)).filter(h => h.id !== highlight.id);
     await saveHighlights(highlight.book_id, [...others, saved]);
@@ -367,17 +424,89 @@ export function putHighlight(highlight: Highlight): Promise<Highlight> {
   });
 }
 
+/** Fills in where a highlight is, without touching anything else about it. */
+export function placeHighlight(bookId: string, id: string, place: Pick<Highlight, 'cfi_range' | 'chapter'>): Promise<void> {
+  return inOrder(async () => {
+    const highlights = await getHighlights(bookId);
+    await saveHighlights(bookId, highlights.map(h => (h.id === id ? { ...h, ...place, updated_at: new Date().toISOString() } : h)));
+  });
+}
+
 export async function removeHighlight(highlight: Highlight): Promise<void> {
-  await inOrder(async () => {
+  await andTell(async () => {
     await saveHighlights(highlight.book_id, (await getHighlights(highlight.book_id)).filter(h => h.id !== highlight.id));
   });
   await rememberDeletion(`highlight:${highlight.id}`);
 }
 
+export interface Bookmark {
+  id: string;
+  book_id: string;
+  position: ReadingPosition;
+  created_at: string;
+  chapter?: string;
+  page?: number;
+  /** The first words on the page. */
+  text?: string;
+}
+
+const bookmarksKey = (bookId: string) => `bide_bookmarks_${bookId}`;
+
+export async function getBookmarks(bookId: string): Promise<Bookmark[]> {
+  return (await localforage.getItem<Bookmark[]>(bookmarksKey(bookId))) ?? [];
+}
+
+export async function saveBookmarks(bookId: string, bookmarks: Bookmark[]): Promise<void> {
+  await localforage.setItem(bookmarksKey(bookId), bookmarks);
+}
+
+const changeBookmarks = (bookId: string, change: (bookmarks: Bookmark[]) => Bookmark[]) =>
+  inOrder(async () => saveBookmarks(bookId, change(await getBookmarks(bookId))));
+
+export const addBookmark = (bookmark: Bookmark): Promise<void> => changeBookmarks(bookmark.book_id, all => [...all, bookmark]);
+
+export async function removeBookmark({ id, book_id }: Bookmark): Promise<void> {
+  await changeBookmarks(book_id, all => all.filter(b => b.id !== id));
+  await rememberDeletion(`bookmark:${id}`);
+}
+
+/** A word someone looked up and wants to keep. */
+export interface SavedWord {
+  id: string;
+  word: string;
+  /** How it was written on the page, when that was another form of it. */
+  met?: string;
+  /** Like "en" or "fr". */
+  language: string;
+  meaning: string;
+  sentence?: string;
+  /** The book it was met in, by name, as the word outlives the book. */
+  title?: string;
+  created_at: string;
+}
+
+const WORDS_KEY = 'bide_words';
+
+export async function getSavedWords(): Promise<SavedWord[]> {
+  return (await localforage.getItem<SavedWord[]>(WORDS_KEY)) ?? [];
+}
+
+export async function setSavedWords(words: SavedWord[]): Promise<void> {
+  await localforage.setItem(WORDS_KEY, words);
+}
+
+export const saveWord = (word: SavedWord): Promise<void> =>
+  andTell(async () => setSavedWords([...(await getSavedWords()).filter(w => w.id !== word.id), word]));
+
+export async function removeWord(id: string): Promise<void> {
+  await andTell(async () => setSavedWords((await getSavedWords()).filter(w => w.id !== id)));
+  await rememberDeletion(`word:${id}`);
+}
+
 // What was deleted and when, so another device that still has it doesn't bring it back.
 const DELETIONS_KEY = 'bide_deletions';
 
-/** Keys look like "book:size:name", "highlight:id" and "list:id". */
+/** Keys look like "book:size:name", "highlight:id", "bookmark:id", "word:id" and "list:id". */
 export async function getDeletions(): Promise<Record<string, number>> {
   return (await localforage.getItem<Record<string, number>>(DELETIONS_KEY)) ?? {};
 }

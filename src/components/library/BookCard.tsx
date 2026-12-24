@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { describeBook, STATUSES } from '../../lib/books';
+import { describeBook, openLabel, STATUSES } from '../../lib/books';
 import type { BookMetadata } from '../../lib/storage';
 import { BookMenu, type BookActions } from './BookMenu';
 import { Cover } from './Cover';
@@ -10,7 +10,7 @@ function BookCard({ book, actions }: { book: BookMetadata; actions: BookActions 
   const reading = book.status === 'reading';
   return (
     <li className="lib-book">
-      <Link to={`/read/${book.id}`} aria-label={`Open ${title}`} className="lib-book-cover"><Cover book={book} /></Link>
+      <Link to={`/read/${book.id}`} aria-label={openLabel(book)} className="lib-book-cover"><Cover book={book} /></Link>
       <div className="lib-book-info">
         <div>
           <h3 title={title}>{title}</h3>

@@ -9,10 +9,12 @@ import {
 } from '../../lib/backup';
 import type { RestoreSummary } from '../../lib/backup';
 import { plural } from '../../lib/books';
+import { folderSync } from '../../lib/folder';
+import { isFull } from '../../lib/room';
 import { getLastBackupAt } from '../../lib/storage';
 import { Dialog } from '../common/Dialog';
 import { FolderSyncOption } from './FolderSyncOption';
-import { useFolderSync } from './useFolderSync';
+import { useConnection } from './useConnection';
 
 interface BackupDialogProps {
   onClose: () => void;
@@ -43,7 +45,7 @@ function describeRestore(s: RestoreSummary): string {
 }
 
 export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
-  const synced = useFolderSync().status !== 'off';
+  const synced = useConnection(folderSync).status !== 'off';
   const [busy, setBusy] = useState<Busy>(null);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -62,7 +64,7 @@ export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
       console.error(`Backup ${kind} failed:`, err);
       setMessage({
         tone: 'error',
-        text: err instanceof BackupError ? err.message : 'Something went wrong. Your library was not changed.',
+        text: err instanceof BackupError ? err.message : isFull(err) ? 'Your browser ran out of room. What fitted is in your library. Delete a few books, then restore again for the rest.' : 'Something went wrong. Your library was not changed.',
       });
     } finally {
       setBusy(null);
@@ -93,7 +95,7 @@ export function BackupDialog({ onClose, onRestored }: BackupDialogProps) {
     <Dialog title="Backup and sync" onClose={onClose} locked={!!busy}>
       <p>
         {synced
-          ? 'Your library lives in this browser and in the folder below, so your other computers can have it too.'
+          ? 'Your library lives in this browser and in the place below, so your other devices can have it too.'
           : `Your library lives in this browser and nowhere else. Keep a copy, so clearing its data or changing computers never costs you a book. ${formatLastBackup(lastBackupAt)}`}
       </p>
       <div className="lib-options">

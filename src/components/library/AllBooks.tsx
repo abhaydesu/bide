@@ -6,6 +6,7 @@ import { arrange, countByStatus, SORTS, type Sort } from '../../lib/shelf';
 import type { BookMetadata, BookStatus } from '../../lib/storage';
 import { BookGrid } from './BookCard';
 import type { BookActions } from './BookMenu';
+import { FreeBooks } from './FreeBooks';
 
 /** Every book, with ways to find one. What's shown lives in the address, so going back brings it back. */
 export function AllBooks({ books, actions }: { books: BookMetadata[]; actions: BookActions }) {
@@ -48,12 +49,19 @@ export function AllBooks({ books, actions }: { books: BookMetadata[]; actions: B
         </label>
       </div>
       <p className="l-sr" role="status">{plural(shown.length, 'book')} shown</p>
+      <h2 className="l-sr">Your books</h2>
       {shown.length > 0 ? <BookGrid books={shown} actions={actions} /> : (
         <div className="lib-none">
           <p>No books match{query && ` “${query}”`}.</p>
           <button type="button" className="l-btn-quiet" onClick={() => setParams({ view: 'books' }, { replace: true })}>Show all books</button>
         </div>
       )}
+      <section className="lib-more" aria-labelledby="free-books">
+        <h2 id="free-books">Find a free one</h2>
+        <p>Project Gutenberg has more than 70,000 classics.</p>
+        {/* Typing above fills this in as well, for when the book isn't here. */}
+        <FreeBooks key={shown.length ? '' : query} start={shown.length ? '' : query} />
+      </section>
     </section>
   );
 }
