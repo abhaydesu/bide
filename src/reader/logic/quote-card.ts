@@ -86,10 +86,15 @@ export async function drawQuoteCard(canvas: HTMLCanvasElement, quote: { text: st
   c.fillRect(0, 0, CARD.width, CARD.height);
 
   const crop = coverCrop(image.naturalWidth, image.naturalHeight, CARD.width, PAINTING_HEIGHT, style.focus);
+  // The reader gets their own layer, so a dark card is dimmed in two passes. Dimming every dab as it's painted freezes the page.
+  const reader = document.createElement('canvas');
+  reader.width = CARD.width;
+  reader.height = PAINTING_HEIGHT;
+  const { pose, look, x, y, height, flip } = style.reader;
+  createPainter()(reader.getContext('2d')!, pose, look, 2, x * CARD.width, y * PAINTING_HEIGHT, height, !!flip, 4, true);
   if (theme.dark) c.filter = 'brightness(0.55) saturate(0.75)';
   c.drawImage(image, crop.x * image.naturalWidth, crop.y * image.naturalHeight, crop.w * image.naturalWidth, crop.h * image.naturalHeight, 0, 0, CARD.width, PAINTING_HEIGHT);
-  const { pose, look, x, y, height, flip } = style.reader;
-  createPainter()(c, pose, look, 2, x * CARD.width, y * PAINTING_HEIGHT, height, !!flip, 4, true);
+  c.drawImage(reader, 0, 0);
   c.filter = 'none';
 
   const text = /^["“‘'«]/.test(quote.text.trim()) ? quote.text.trim() : `“${quote.text.trim()}”`;
